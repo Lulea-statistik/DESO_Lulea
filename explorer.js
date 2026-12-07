@@ -2,6 +2,42 @@ const $=id=>document.getElementById(id);
 const dedicated=!!document.querySelector('[data-standard]');
 let income,standard,names={},points=[],seq=0;
 const cache=new Map();
+let municipalities=[], page=0, sortKey='regso', sortDir=1, ready=false;
+const fmt=v=>Number.isFinite(v)?v.toLocaleString('sv-SE',{maximumFractionDigits:2}):'–';
+function municipalityOptions(){
+ const selected=$('focus').value||'2580', q=$('focusSearch').value.toLocaleLowerCase('sv-SE');
+ const choices=municipalities.filter(v=>v.label.toLocaleLowerCase('sv-SE').includes(q)||v.value===selected);
+ opts('focus',choices,selected);
+}
+function regression(p){
+ const n=p.length;if(n<2)return null;
+ const mx=p.reduce((s,v)=>s+v.x,0)/n,my=p.reduce((s,v)=>s+v.y,0)/n;
+ let xx=0,yy=0,xy=0,lo=Infinity,hi=-Infinity;
+ for(const v of p){const dx=v.x-mx,dy=v.y-my;xx+=dx*dx;yy+=dy*dy;xy+=dx*dy;lo=Math.min(lo,v.x);hi=Math.max(hi,v.x)}
+ if(xx===0||yy===0)return null;
+ const slope=xy/xx,intercept=my-slope*mx,r=Math.max(-1,Math.min(1,xy/Math.sqrt(xx*yy)));
+ return {n,r,r2:r*r,slope,intercept,lo,hi};
+}
+function renderTable(){
+ const selected=$('focus').value, data=points.filter(p=>$('tableScope').value==='all'||p.region.startsWith(selected));
+ data.sort((a,b)=>sortDir*(typeof a[sortKey]==='number'?a[sortKey]-b[sortKey]:String(a[sortKey]).localeCompare(String(b[sortKey]),'sv'))||a.region.localeCompare(b.region));
+ const max=Math.max(0,Math.ceil(data.length/100)-1);page=Math.min(max,page);
+ const cols=[['regso','RegSO-namn'],['kommun','Kommun'],['region','DeSO'],['x',points[0]?.x_variable||'X'],['y',points[0]?.y_variable||'Y']];
+ const head=document.createElement('tr');
+ for(const [key,label] of cols){const th=document.createElement('th'),b=document.createElement('button');b.textContent=label+(sortKey===key?(sortDir===1?' ↑':' ↓'):' ↕');th.setAttribute('aria-sort',sortKey===key?(sortDir===1?'ascending':'descending'):'none');b.onclick=()=>{sortDir=sortKey===key?-sortDir:1;sortKey=key;page=0;renderTable()};th.append(b);head.append(th)}
+ $('valuesTable').tHead.replaceChildren(head);
+ const body=document.createDocumentFragment();
+ for(const p of data.slice(page*100,page*100+100)){const tr=document.createElement('tr');if(p.region.startsWith(selected))tr.className='local';for(const [key] of cols){const td=document.createElement('td');td.textContent=typeof p[key]==='number'?fmt(p[key]):p[key];tr.append(td)}body.append(tr)}
+ $('valuesTable').tBodies[0].replaceChildren(body);
+ $('tableStatus').textContent=data.length?('Visar '+(page*100+1)+'–'+Math.min(data.length,(page+1)*100)+' av '+data.length+' områden'):'Inga områden';
+ $('prevPage').disabled=page===0;$('nextPage').disabled=page>=max;
+}
+$('focusSearch').oninput=municipalityOptions;
+$('tableScope').onchange=()=>{page=0;renderTable()};
+$('prevPage').onclick=()=>{page--;renderTable()};
+$('nextPage').onclick=()=>{page++;renderTable()};
+$('regression').onchange=()=>{if(ready)render()};
+
 async function load(path,type='json'){
  if(!cache.has(path)){const p=fetch(path).then(async r=>{if(!r.ok)throw Error('Data saknas: '+path);if(type==='csv'){const v=Papa.parse(await r.text(),{header:true,skipEmptyLines:true});if(v.errors.length)throw Error('CSV-fel: '+path);return v.data}return r.json()});cache.set(path,p);p.catch(()=>cache.delete(path))}
  return cache.get(path)
@@ -37,18 +73,29 @@ async function render(){
  if(token!==seq)return;
  const lookup=names[year>='2024'?'2025':'2018'];
  points=[...x.values].filter(([code])=>y.values.has(code)).map(([region,v])=>({region,regso:lookup[region]?.[0]||'RegSO-namn saknas',kommun:lookup[region]?.[1]||region.slice(0,4),x:v,y:y.values.get(region),year,x_variable:x.title,y_variable:y.title,x_source:x.source,y_source:y.source}));
- const selected=$('focus').value,groups=[points.filter(p=>!p.region.startsWith(selected)),points.filter(p=>p.region.startsWith(selected))];
- const traces=groups.map((g,i)=>({type:'scattergl',mode:'markers',name:i?'Luleå':'Övriga Sverige',x:g.map(p=>p.x),y:g.map(p=>p.y),customdata:g.map(p=>[p.regso,p.kommun,p.region]),hovertemplate:'<b>%{customdata[0]}</b> (RegSO)<br>Kommun: %{customdata[1]}<br>DeSO: %{customdata[2]}<br>'+x.title+': %{x}<br>'+y.title+': %{y}<extra></extra>',marker:{color:i?'#2563eb':'#9ca3af',size:i?9:5,opacity:i?.95:.35}}));
+ const selected=$('focus').value, comparison=$('comparison').value;
+ points=points.filter(p=>comparison==='all'||p.region.startsWith(comparison==='county'?selected.slice(0,2):selected));
+ const groups=[points.filter(p=>!p.region.startsWith(selected)),points.filter(p=>p.region.startsWith(selected))];
+ const municipality=municipalities.find(m=>m.value===selected)?.name||selected;
+ const otherLabel=comparison==='county'?'Övriga länet':'Övriga Sverige';
+ const traces=groups.map((g,i)=>({type:'scattergl',mode:'markers',name:i?municipality:otherLabel,x:g.map(p=>p.x),y:g.map(p=>p.y),customdata:g.map(p=>[p.regso,p.kommun,p.region]),hovertemplate:'<b>%{customdata[0]}</b> (RegSO)<br>Kommun: %{customdata[1]}<br>DeSO: %{customdata[2]}<br>'+x.title+': %{x}<br>'+y.title+': %{y}<extra></extra>',marker:{color:i?'#2563eb':'#9ca3af',size:i?9:5,opacity:i?.95:.35}}));
+ const fit=regression(points), localFit=regression(groups[1]);
+ const describe=(label,f,n)=>label+': n = '+n.toLocaleString('sv-SE')+(f?' · r = '+fmt(f.r)+' · R² = '+fmt(f.r2)+' · lutning = '+fmt(f.slope):' · regression ej definierad');
+ $('regStats').textContent=describe('Jämförelseunderlag',fit,points.length)+' | '+describe(municipality,localFit,groups[1].length);
+ if($('regression').checked&&fit){traces.push({type:'scatter',mode:'lines',name:'Regression – jämförelseunderlag',x:[fit.lo,fit.hi],y:[fit.intercept+fit.slope*fit.lo,fit.intercept+fit.slope*fit.hi],line:{color:'#b91c1c',dash:'dash',width:2},hoverinfo:'skip'})}
+ if($('regression').checked&&localFit&&comparison!=='local'){traces.push({type:'scatter',mode:'lines',name:'Regression – '+municipality,x:[localFit.lo,localFit.hi],y:[localFit.intercept+localFit.slope*localFit.lo,localFit.intercept+localFit.slope*localFit.hi],line:{color:'#2563eb',width:2},hoverinfo:'skip'})}
  await Plotly.react('plot',traces,{margin:{l:110,r:25,t:20,b:110},xaxis:{title:x.title,automargin:true},yaxis:{title:y.title,automargin:true},legend:{orientation:'h'},hovermode:'closest'},{responsive:true,displaylogo:false});
  if(token!==seq)return;
- $('status').textContent=points.length.toLocaleString('sv-SE')+' områden med båda värdena · '+groups[1].length+' framhävda · '+year+(points.length?'':' · Inga gemensamma värden');$('export').disabled=!points.length;
- }catch(e){if(token!==seq)return;$('status').textContent=e.message;Plotly.purge('plot')}
+ $('status').textContent=points.length.toLocaleString('sv-SE')+' områden med båda värdena · '+groups[1].length+' framhävda · '+year+(points.length?'':' · Inga gemensamma värden');$('export').disabled=!points.length;page=0;renderTable();
+ }catch(e){if(token!==seq)return;$('status').textContent=e.message;points=[];renderTable();$('regStats').textContent='';Plotly.purge('plot')}
 }
 $('export').onclick=()=>{const url=URL.createObjectURL(new Blob(['\ufeff',Papa.unparse(points)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='deso-'+$('year').value+'.csv';a.click();URL.revokeObjectURL(url)};
 (async()=>{try{
  [income,standard,names['2018'],names['2025']]=await Promise.all(['manifest.json','standard-manifest.json','names-2018.json','names-2025.json'].map(p=>load('data/'+p)));
- opts('year',income.years.filter(y=>standard.years.includes(y)).reverse());opts('sex',income.sexes,'totalt');opts('focus',[{value:'2580',label:'Luleå (2580)'}]);
+ opts('year',income.years.filter(y=>standard.years.includes(y)).reverse());opts('sex',income.sexes,'totalt');const mun=new Map();for(const lookup of Object.values(names))for(const [code,entry] of Object.entries(lookup)){const id=code.slice(0,4);mun.set(id,entry[1])}
+ municipalities=[...mun].map(([value,name])=>({value,name,label:name+' ('+value+')'})).sort((a,b)=>a.name.localeCompare(b.name,'sv'));
+ opts('focus',municipalities,'2580');
  for(const a of ['x','y']){opts(a+'s',dedicated?[{value:'standard',label:'Ekonomisk standard'}]:[{value:'income',label:'Inkomststruktur'},{value:'standard',label:'Ekonomisk standard'}]);configure(a,true)}
- for(const el of document.querySelectorAll('select'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);render()};
- await render()
+ for(const el of document.querySelectorAll('select:not(#tableScope)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);render()};
+ ready=true;await render()
  }catch(e){$('status').textContent=e.message}})();
