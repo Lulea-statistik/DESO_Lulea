@@ -1,0 +1,25 @@
+name: Build economic standard data
+on:
+  pull_request:
+    paths:
+      - scripts/build_standard.py
+      - .github/workflows/build-standard.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: curl --fail --location --show-error --progress-bar --connect-timeout 30 --max-time 600 --retry 2 --output standard.zip 'https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/TAB6685_sv.zip'
+      - run: python -u scripts/build_standard.py standard.zip data
+      - uses: actions/upload-artifact@v4
+        with:
+          name: economic-standard-year-packs
+          path: data/
+          retention-days: 7
