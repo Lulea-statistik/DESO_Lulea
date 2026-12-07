@@ -2,6 +2,42 @@ const $=id=>document.getElementById(id);
 const dedicated=!!document.querySelector('[data-standard]');
 let income,standard,names={},points=[],seq=0;
 const cache=new Map();
+let analysisAxes=null;
+function axisRecords(a){
+ const year=$('year').value, lookup=names[year>='2024'?'2025':'2018'];
+ return [...a.values].map(([region,value])=>({region,value,regso:lookup[region]?.[0]||region,kommun:lookup[region]?.[1]||region.slice(0,4)}));
+}
+function distributionBins(records,selected){
+ if(!records.length)return {centers:[],width:1,other:[],local:[],otherN:0,localN:0};
+ let lo=Math.min(...records.map(p=>p.value)),hi=Math.max(...records.map(p=>p.value));
+ const count=hi===lo?1:Math.min(30,Math.max(5,Math.ceil(Math.sqrt(records.length))));
+ const width=hi===lo?1:(hi-lo)/count;
+ if(hi===lo)lo-=0.5;
+ const bins=[Array(count).fill(0),Array(count).fill(0)], totals=[0,0];
+ for(const p of records){const g=Number(p.region.startsWith(selected));const i=Math.max(0,Math.min(count-1,Math.floor((p.value-lo)/width)));bins[g][i]++;totals[g]++}
+ return {centers:Array.from({length:count},(_,i)=>lo+(i+.5)*width),width,other:bins[0].map(v=>totals[0]?100*v/totals[0]:0),local:bins[1].map(v=>totals[1]?100*v/totals[1]:0),otherN:totals[0],localN:totals[1]};
+}
+async function renderDistributions(){
+ if(!analysisAxes)return;
+ const selected=$('focus').value,comparison=$('comparison').value,municipality=municipalities.find(m=>m.value===selected)?.name||selected;
+ const h=analysisAxes[$('histAxis').value],r=analysisAxes[$('rankAxis').value];
+ const records=axisRecords(h).filter(p=>comparison==='all'||p.region.startsWith(comparison==='county'?selected.slice(0,2):selected));
+ const b=distributionBins(records,selected);
+ $('histTitle').textContent='Fördelning per DeSO – '+h.title+' ('+$('year').value+')';
+ const otherLabel=comparison==='county'?'Övriga länet':'Övriga Sverige';
+ const traces=[{type:'bar',name:otherLabel+' (n='+b.otherN+')',x:b.centers,y:b.other,width:b.width,marker:{color:'#9ca3af'},opacity:.65},{type:'bar',name:municipality+' (n='+b.localN+')',x:b.centers,y:b.local,width:b.width,marker:{color:'#2563eb'},opacity:.65}].filter((_,i)=>i?b.localN:b.otherN);
+ await Plotly.react('histPlot',traces,{barmode:'overlay',margin:{l:65,r:20,t:20,b:100},xaxis:{title:h.title,automargin:true},yaxis:{title:'Andel DeSO (%)'},legend:{orientation:'h'}},{responsive:true,displaylogo:false});
+ const dir=$('rankOrder').value==='asc'?1:-1;
+ const ranked=axisRecords(r).sort((a,b)=>dir*(a.value-b.value)||a.region.localeCompare(b.region));
+ let rank=0,previous;
+ ranked.forEach((p,i)=>{if(i===0||p.value!==previous)rank=i+1;p.rank=rank;previous=p.value});
+ const local=ranked.filter(p=>p.region.startsWith(selected));
+ $('rankTitle').textContent='Nationell ranking – '+r.title+' ('+$('year').value+')';
+ $('rankInfo').textContent=municipality+': '+local.length+' av '+ranked.length+' DeSO med giltigt värde.';
+ const groups=[ranked.filter(p=>!p.region.startsWith(selected)),local];
+ await Plotly.react('rankPlot',groups.map((g,i)=>({type:'scattergl',mode:'markers',name:i?municipality:'Övriga Sverige',x:g.map(p=>p.rank),y:g.map(p=>p.value),customdata:g.map(p=>[p.regso,p.kommun,p.region]),hovertemplate:'<b>%{customdata[0]}</b> (RegSO)<br>Kommun: %{customdata[1]}<br>DeSO: %{customdata[2]}<br>Placering: %{x}<br>Värde: %{y}<extra></extra>',marker:{color:i?'#2563eb':'#9ca3af',size:i?9:4,opacity:i?.95:.35}})),{margin:{l:85,r:20,t:20,b:70},xaxis:{title:'Nationell placering (1 = '+(dir===1?'lägst':'högst')+')'},yaxis:{title:r.title,automargin:true},legend:{orientation:'h'}},{responsive:true,displaylogo:false});
+}
+
 let municipalities=[], page=0, sortKey='regso', sortDir=1, ready=false;
 const fmt=v=>Number.isFinite(v)?v.toLocaleString('sv-SE',{maximumFractionDigits:2}):'–';
 function municipalityOptions(){
@@ -86,8 +122,8 @@ async function render(){
  if($('regression').checked&&localFit&&comparison!=='local'){traces.push({type:'scatter',mode:'lines',name:'Regression – '+municipality,x:[localFit.lo,localFit.hi],y:[localFit.intercept+localFit.slope*localFit.lo,localFit.intercept+localFit.slope*localFit.hi],line:{color:'#2563eb',width:2},hoverinfo:'skip'})}
  await Plotly.react('plot',traces,{margin:{l:110,r:25,t:20,b:110},xaxis:{title:x.title,automargin:true},yaxis:{title:y.title,automargin:true},legend:{orientation:'h'},hovermode:'closest'},{responsive:true,displaylogo:false});
  if(token!==seq)return;
- $('status').textContent=points.length.toLocaleString('sv-SE')+' områden med båda värdena · '+groups[1].length+' framhävda · '+year+(points.length?'':' · Inga gemensamma värden');$('export').disabled=!points.length;page=0;renderTable();
- }catch(e){if(token!==seq)return;$('status').textContent=e.message;points=[];renderTable();$('regStats').textContent='';Plotly.purge('plot')}
+ $('status').textContent=points.length.toLocaleString('sv-SE')+' områden med båda värdena · '+groups[1].length+' framhävda · '+year+(points.length?'':' · Inga gemensamma värden');$('export').disabled=!points.length;page=0;renderTable();analysisAxes={x,y};await renderDistributions();
+ }catch(e){if(token!==seq)return;$('status').textContent=e.message;points=[];analysisAxes=null;Plotly.purge('histPlot');Plotly.purge('rankPlot');renderTable();$('regStats').textContent='';Plotly.purge('plot')}
 }
 $('export').onclick=()=>{const url=URL.createObjectURL(new Blob(['\ufeff',Papa.unparse(points)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='deso-'+$('year').value+'.csv';a.click();URL.revokeObjectURL(url)};
 (async()=>{try{
@@ -96,6 +132,7 @@ $('export').onclick=()=>{const url=URL.createObjectURL(new Blob(['\ufeff',Papa.u
  municipalities=[...mun].map(([value,name])=>({value,name,label:name+' ('+value+')'})).sort((a,b)=>a.name.localeCompare(b.name,'sv'));
  opts('focus',municipalities,'2580');
  for(const a of ['x','y']){opts(a+'s',dedicated?[{value:'standard',label:'Ekonomisk standard'}]:[{value:'income',label:'Inkomststruktur'},{value:'standard',label:'Ekonomisk standard'}]);configure(a,true)}
- for(const el of document.querySelectorAll('select:not(#tableScope)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);render()};
+ for(const el of document.querySelectorAll('select:not(#tableScope):not(#histAxis):not(#rankAxis):not(#rankOrder)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);render()};
+ for(const id of ['histAxis','rankAxis','rankOrder'])$(id).onchange=()=>renderDistributions().catch(e=>{$('rankInfo').textContent=e.message});
  ready=true;await render()
  }catch(e){$('status').textContent=e.message}})();
