@@ -28,6 +28,8 @@ jobs:
         run: curl --fail --location --show-error --progress-bar --connect-timeout 30 --max-time 600 --retry 2 --retry-max-time 900 --output scb.zip 'https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/TAB6683_sv.zip'
       - run: python -u scripts/build_data.py scb.zip site/data
       - run: python scripts/check_geography.py site/data/manifest.json
+      - run: pip install openpyxl==3.1.5
+      - run: python -u scripts/build_names.py site/data
       - name: Assemble static site
         run: |
           cp index.html site/
