@@ -3,6 +3,31 @@ const dedicated=!!document.querySelector('[data-standard]');
 let income,standard,names={},points=[],seq=0;
 const cache=new Map();
 let analysisAxes=null;
+let extraSeq=0;
+async function renderExtra(){
+ if(!analysisAxes)return;
+ const token=++extraSeq,year=$('year').value,selected=$('focus').value,comparison=$('comparison').value;
+ const within=code=>comparison==='all'||code.startsWith(comparison==='county'?selected.slice(0,2):selected);
+ const name=municipalities.find(m=>m.value===selected)?.name||selected;
+ const a=analysisAxes[$('boxAxis').value],records=axisRecords(a).filter(p=>within(p.region));
+ const by=new Map();for(const p of records){const code=p.region.slice(0,4);if(!by.has(code))by.set(code,[]);by.get(code).push(p.value)}
+ const others=[...by].filter(([code])=>code!==selected).sort((a,b)=>b[1].length-a[1].length||a[0].localeCompare(b[0])).slice(0,10);
+ const groups=[['Jämförelseunderlag',records.map(p=>p.value),'#6b7280'],[name,by.get(selected)||[],'#2563eb'],...others.map(([code,v])=>[municipalities.find(m=>m.value===code)?.name||code,v,'#9ca3af'])].filter(g=>g[1].length);
+ $('boxTitle').textContent='Kommunjämförelse – '+a.title+' ('+year+')';
+ await Plotly.react('boxPlot',groups.map(([label,values,color])=>({type:'box',name:label+' (n='+values.length+')',y:values,marker:{color},boxpoints:'outliers',quartilemethod:'linear'})),{margin:{l:85,r:20,t:20,b:140},yaxis:{title:a.title,automargin:true},xaxis:{tickangle:-35,automargin:true},showlegend:false},{responsive:true,displaylogo:false});
+ if(!dedicated||token!==extraSeq)return;
+ const data=await load('data/standard-'+year+'.json');if(token!==extraSeq)return;
+ const measure=Number($('ageMeasure').value), groupsAge=[[],[]], counts=[[],[]];
+ for(let i=0;i<standard.ages.length;i++){
+  const sums=[0,0],n=[0,0];
+  for(const [code,row] of Object.entries(data)){if(!within(code))continue;const v=row[i*3+measure];if(!Number.isFinite(v))continue;const g=Number(code.startsWith(selected));sums[g]+=v;n[g]++}
+  for(let g=0;g<2;g++){groupsAge[g].push(n[g]?sums[g]/n[g]:null);counts[g].push(n[g])}
+ }
+ $('ageTitle').textContent=standard.measures[measure]+' – åldersprofil ('+year+')';
+ $('ageInfo').textContent='Antal giltiga DeSO i '+name+': '+standard.ages.map((a,i)=>a+' '+counts[1][i]).join(' · ');
+ await Plotly.react('agePlot',groupsAge.map((v,i)=>({type:'bar',name:i?name:comparison==='county'?'Övriga länet':'Övriga Sverige',x:standard.ages,y:v,customdata:counts[i],marker:{color:i?'#2563eb':'#9ca3af'},hovertemplate:'%{x}<br>Medel: %{y:.2f} %<br>n: %{customdata}<extra></extra>'})).filter((_,i)=>counts[i].some(n=>n>0)),{barmode:'group',margin:{l:75,r:20,t:20,b:80},yaxis:{title:'Oviktat medel av DeSO-andelar (%)',rangemode:'tozero'},legend:{orientation:'h'}},{responsive:true,displaylogo:false});
+}
+
 function axisRecords(a){
  const year=$('year').value, lookup=names[year>='2024'?'2025':'2018'];
  return [...a.values].map(([region,value])=>({region,value,regso:lookup[region]?.[0]||region,kommun:lookup[region]?.[1]||region.slice(0,4)}));
@@ -122,8 +147,8 @@ async function render(){
  if($('regression').checked&&localFit&&comparison!=='local'){traces.push({type:'scatter',mode:'lines',name:'Regression – '+municipality,x:[localFit.lo,localFit.hi],y:[localFit.intercept+localFit.slope*localFit.lo,localFit.intercept+localFit.slope*localFit.hi],line:{color:'#2563eb',width:2},hoverinfo:'skip'})}
  await Plotly.react('plot',traces,{margin:{l:110,r:25,t:20,b:110},xaxis:{title:x.title,automargin:true},yaxis:{title:y.title,automargin:true},legend:{orientation:'h'},hovermode:'closest'},{responsive:true,displaylogo:false});
  if(token!==seq)return;
- $('status').textContent=points.length.toLocaleString('sv-SE')+' områden med båda värdena · '+groups[1].length+' framhävda · '+year+(points.length?'':' · Inga gemensamma värden');$('export').disabled=!points.length;page=0;renderTable();analysisAxes={x,y};await renderDistributions();
- }catch(e){if(token!==seq)return;$('status').textContent=e.message;points=[];analysisAxes=null;Plotly.purge('histPlot');Plotly.purge('rankPlot');renderTable();$('regStats').textContent='';Plotly.purge('plot')}
+ $('status').textContent=points.length.toLocaleString('sv-SE')+' områden med båda värdena · '+groups[1].length+' framhävda · '+year+(points.length?'':' · Inga gemensamma värden');$('export').disabled=!points.length;page=0;renderTable();analysisAxes={x,y};await renderDistributions();if(token===seq)await renderExtra();
+ }catch(e){if(token!==seq)return;$('status').textContent=e.message;points=[];analysisAxes=null;extraSeq++;Plotly.purge('boxPlot');if(dedicated)Plotly.purge('agePlot');Plotly.purge('histPlot');Plotly.purge('rankPlot');renderTable();$('regStats').textContent='';Plotly.purge('plot')}
 }
 $('export').onclick=()=>{const url=URL.createObjectURL(new Blob(['\ufeff',Papa.unparse(points)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='deso-'+$('year').value+'.csv';a.click();URL.revokeObjectURL(url)};
 (async()=>{try{
@@ -132,7 +157,8 @@ $('export').onclick=()=>{const url=URL.createObjectURL(new Blob(['\ufeff',Papa.u
  municipalities=[...mun].map(([value,name])=>({value,name,label:name+' ('+value+')'})).sort((a,b)=>a.name.localeCompare(b.name,'sv'));
  opts('focus',municipalities,'2580');
  for(const a of ['x','y']){opts(a+'s',dedicated?[{value:'standard',label:'Ekonomisk standard'}]:[{value:'income',label:'Inkomststruktur'},{value:'standard',label:'Ekonomisk standard'}]);configure(a,true)}
- for(const el of document.querySelectorAll('select:not(#tableScope):not(#histAxis):not(#rankAxis):not(#rankOrder)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);render()};
+ for(const el of document.querySelectorAll('select:not(#tableScope):not(#histAxis):not(#rankAxis):not(#rankOrder):not(#boxAxis):not(#ageMeasure)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);render()};
  for(const id of ['histAxis','rankAxis','rankOrder'])$(id).onchange=()=>renderDistributions().catch(e=>{$('rankInfo').textContent=e.message});
+ for(const id of ['boxAxis','ageMeasure'])if($(id))$(id).onchange=()=>renderExtra().catch(e=>{$('status').textContent=e.message});
  ready=true;await render()
  }catch(e){$('status').textContent=e.message}})();
