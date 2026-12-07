@@ -1,0 +1,23 @@
+name: Audit economic standard TAB6685
+on:
+  pull_request:
+    paths:
+      - .github/workflows/audit-economic-standard.yml
+      - scripts/audit.py
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download TAB6685
+        run: |
+          curl --fail --location --show-error --progress-bar --connect-timeout 30 --max-time 600 --retry 2 --retry-max-time 900 --output standard.zip 'https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/TAB6685_sv.zip'
+          ls -lh standard.zip
+      - run: python -u scripts/audit.py standard.zip
