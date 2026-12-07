@@ -1,9 +1,20 @@
 name: Build DeSO annual data
 on:
   pull_request:
+  push:
+    branches: [main]
+    paths:
+      - index.html
+      - scripts/**
+      - .github/workflows/build-data.yml
   workflow_dispatch:
+  schedule:
+    - cron: '15 5 * * 1'
 permissions:
   contents: read
+concurrency:
+  group: deso-build-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -15,9 +26,33 @@ jobs:
           python-version: '3.12'
       - name: Download official SCB archive
         run: curl --fail --location --show-error --progress-bar --connect-timeout 30 --max-time 600 --retry 2 --retry-max-time 900 --output scb.zip 'https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/TAB6683_sv.zip'
-      - run: python -u scripts/build_data.py scb.zip data
+      - run: python -u scripts/build_data.py scb.zip site/data
+      - run: python scripts/check_geography.py site/data/manifest.json
+      - name: Assemble static site
+        run: |
+          cp index.html site/
+          touch site/.nojekyll
+          du -sh site
+          python scripts/check_site.py site
       - uses: actions/upload-artifact@v4
         with:
           name: deso-year-packs
-          path: data/
+          path: site/data/
           retention-days: 7
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: site
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
