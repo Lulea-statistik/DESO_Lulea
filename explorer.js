@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 const dedicated=!!document.querySelector('[data-standard]');
-let income,standard,names={},points=[],seq=0;
+let income,standard,quartiles,names={},points=[],seq=0;
 const cache=new Map();
 const incomeIndex=(component,measure)=>income.components.indexOf(component)*income.measures.length+income.measures.indexOf(measure);
 let analysisAxes=null;
@@ -79,8 +79,8 @@ function quantileSorted(a,p){
 async function renderTime(){
  const token=++timeSeq,a=$('timeAxis').value,selected=$('focus').value,comparison=$('comparison').value,sex=$('sex').value;
  const src=$(a+'s').value,c=$(a+'c').value,m=$(a+'m').value,age=$(a+'a').value;
- const years=(src==='standard'?standard.years:income.years).slice().sort();
- const title=src==='standard'?c+' · '+age:c+' · '+m+' · '+sex;
+ const years=(src==='quartiles'?quartiles.years:src==='standard'?standard.years:income.years).slice().sort();
+ const title=src==='quartiles'?c+' · Inkomstfördelning':src==='standard'?c+' · '+age:c+' · '+m+' · '+sex;
  const label=municipalities.find(v=>v.value===selected)?.name||selected;
  const other=comparison==='county'?'Övriga länet':'Övriga Sverige';
  const results=[[],[]];
@@ -89,12 +89,13 @@ async function renderTime(){
  for(const year of years){
  if(token!==timeSeq)return;
  $('timeInfo').textContent='Läser '+year+'…';
- const path=src==='standard'?'data/standard-'+year+'.json':'data/'+encodeURIComponent(year+'-'+sex)+'.json';
+ const path=src==='quartiles'?'data/quartiles-'+year+'.json':src==='standard'?'data/standard-'+year+'.json':'data/'+encodeURIComponent(year+'-'+sex)+'.json';
  // Read sequentially; do not retain all fourteen large CSV partitions.
  const res=await fetch(path);if(!res.ok)throw Error('Data saknas: '+path);
  const groups=[[],[]];
  const add=(code,v)=>{if(!Number.isFinite(v))return;if(comparison==='county'&&!code.startsWith(selected.slice(0,2)))return;if(comparison==='local'&&!code.startsWith(selected))return;groups[Number(code.startsWith(selected))].push(v)};
- if(src==='standard'){const data=await res.json(),idx=standard.ages.indexOf(age)*3+standard.measures.indexOf(c);for(const [code,row] of Object.entries(data))add(code,row[idx])}
+ if(src==='quartiles'){const data=await res.json(),idx=quartiles.measures.indexOf(c);for(const [code,row] of Object.entries(data))add(code,row[idx])}
+ else if(src==='standard'){const data=await res.json(),idx=standard.ages.indexOf(age)*3+standard.measures.indexOf(c);for(const [code,row] of Object.entries(data))add(code,row[idx])}
  else{const data=await res.json(),idx=incomeIndex(c,m);for(const [code,row] of Object.entries(data))add(code,row[idx])}
  if(token!==timeSeq)return;
  for(let g=0;g<2;g++){const v=groups[g].sort((a,b)=>a-b);results[g].push({year:Number(year),n:v.length,q1:quantileSorted(v,.25),median:quantileSorted(v,.5),q3:quantileSorted(v,.75)})}
@@ -244,21 +245,28 @@ $('regression').onchange=()=>{if(ready)render()};
 
 async function load(path){
  if(!cache.has(path)){const p=fetch(path).then(async r=>{if(!r.ok)throw Error('Data saknas: '+path);return r.json()});cache.set(path,p);p.catch(()=>{if(cache.get(path)===p)cache.delete(path)})}
- const result=cache.get(path);if(/^data\/(?:standard-)?\d{4}(?:-[^.]+)?\.json$/.test(path)){cache.delete(path);cache.set(path,result);const annual=[...cache.keys()].filter(k=>/^data\/(?:standard-)?\d{4}(?:-[^.]+)?\.json$/.test(k));while(annual.length>4)cache.delete(annual.shift())}return result
+ const result=cache.get(path);if(/^data\/(?:standard-|quartiles-)?\d{4}(?:-[^.]+)?\.json$/.test(path)){cache.delete(path);cache.set(path,result);const annual=[...cache.keys()].filter(k=>/^data\/(?:standard-|quartiles-)?\d{4}(?:-[^.]+)?\.json$/.test(k));while(annual.length>4)cache.delete(annual.shift())}return result
 }
 function opts(id,values,selected){$(id).replaceChildren(...values.map(v=>new Option(v.label??v,v.value??v)));if(selected&&values.some(v=>(v.value??v)===selected))$(id).value=selected}
 function configure(a,initial=false){
- const isStandard=$(a+'s').value==='standard';
+ const isStandard=$(a+'s').value==='standard',isQuartiles=$(a+'s').value==='quartiles';
  const c=$(a+'c'),m=$(a+'m'),age=$(a+'a');
  const oldC=c.value,oldM=m.value,oldA=age.value;
  opts(a+'a',standard.ages,oldA||'totalt ålder');age.disabled=!isStandard;
- if(isStandard){opts(a+'c',standard.measures,initial?(a==='x'?standard.measures[0]:standard.measures[1]):oldC);opts(a+'m',['Enligt variabel']);m.disabled=true}
+ if(isQuartiles){opts(a+'c',quartiles.measures,quartiles.measures.includes(oldC)?oldC:quartiles.measures[a==='x'?4:5]);opts(a+'m',['Enligt variabel']);m.disabled=true}
+ else if(isStandard){opts(a+'c',standard.measures,initial?(a==='x'?standard.measures[0]:standard.measures[1]):oldC);opts(a+'m',['Enligt variabel']);m.disabled=true}
  else{opts(a+'c',income.components,initial?(a==='x'?'löneinkomst':'nettoinkomst'):oldC);opts(a+'m',income.measures,oldM==='Enligt variabel'||!oldM?'Medelvärde för samtliga, tkr':oldM);m.disabled=false}
- $('sex').disabled=['x','y'].every(v=>$(v+'s').value==='standard');
+ // Sex also controls the income variables in the correlation matrix.
+ $('sex').disabled=false;
 }
 async function axis(a,year,sex){
  const src=$(a+'s').value,c=$(a+'c').value,m=$(a+'m').value,age=$(a+'a').value;
  const values=new Map();
+ if(src==='quartiles'){
+ const idx=quartiles.measures.indexOf(c),rows=await load('data/quartiles-'+year+'.json');
+ for(const [code,row] of Object.entries(rows))if(Number.isFinite(row[idx]))values.set(code,row[idx]);
+ return {values,title:c+' · Inkomstfördelning',source:'TAB6684',group:'Samtliga'};
+ }
  if(src==='standard'){
  const idx=standard.ages.indexOf(age)*3+standard.measures.indexOf(c);
  const rows=await load('data/standard-'+year+'.json');
@@ -296,11 +304,11 @@ async function render(){
 }
 $('export').onclick=()=>{const url=URL.createObjectURL(new Blob(['\ufeff',Papa.unparse(points)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='deso-'+$('year').value+'.csv';a.click();URL.revokeObjectURL(url)};
 (async()=>{try{
- [income,standard,names['2018'],names['2025']]=await Promise.all(['manifest.json','standard-manifest.json','names-2018.json','names-2025.json'].map(p=>load('data/'+p)));
- opts('year',income.years.filter(y=>standard.years.includes(y)).reverse());opts('sex',income.sexes,'totalt');const mun=new Map();for(const lookup of Object.values(names))for(const [code,entry] of Object.entries(lookup)){const id=code.slice(0,4);mun.set(id,entry[1])}
+ [income,standard,quartiles,names['2018'],names['2025']]=await Promise.all(['manifest.json','standard-manifest.json','quartiles-manifest.json','names-2018.json','names-2025.json'].map(p=>load('data/'+p)));
+ opts('year',income.years.filter(y=>standard.years.includes(y)&&quartiles.years.includes(y)).reverse());opts('sex',income.sexes,'totalt');const mun=new Map();for(const lookup of Object.values(names))for(const [code,entry] of Object.entries(lookup)){const id=code.slice(0,4);mun.set(id,entry[1])}
  municipalities=[...mun].map(([value,name])=>({value,name,label:name+' ('+value+')'})).sort((a,b)=>a.name.localeCompare(b.name,'sv'));
  opts('focus',municipalities,'2580');
- for(const a of ['x','y']){opts(a+'s',dedicated?[{value:'standard',label:'Ekonomisk standard'}]:[{value:'income',label:'Inkomststruktur'},{value:'standard',label:'Ekonomisk standard'}]);configure(a,true)}
+ for(const a of ['x','y']){opts(a+'s',dedicated?[{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]:[{value:'income',label:'Inkomststruktur'},{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]);configure(a,true)}
  for(const el of document.querySelectorAll('select:not(#tableScope):not(#histAxis):not(#rankAxis):not(#rankOrder):not(#boxAxis):not(#ageMeasure):not(#corrMeasure):not(#corrAge):not(#corrScope):not(#timeAxis):not(#mapAxis):not(#mapScope)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);render()};
  for(const id of ['histAxis','rankAxis','rankOrder'])$(id).onchange=()=>renderDistributions().catch(e=>{$('rankInfo').textContent=e.message});
  for(const id of ['boxAxis','ageMeasure'])if($(id))$(id).onchange=()=>renderExtra().catch(e=>{$('status').textContent=e.message});
