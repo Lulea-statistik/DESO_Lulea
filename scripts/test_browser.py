@@ -36,6 +36,22 @@ with sync_playwright() as p:
                 plot(id)
             if filename.startswith("ekonomisk"):
                 plot("agePlot")
+            for chart in ("plot","rankPlot"):
+                result=page.evaluate("""(id)=>{
+                    const gd=document.getElementById(id);
+                    const local=gd.data[1];
+                    const x=local.x[0],y=local.y[0];
+                    const matches=gd.data.filter(t=>t.mode==='markers').flatMap(t=>t.x.flatMap((v,i)=>v===x&&t.y[i]===y?[t.customdata[i][2]]:[]));
+                    gd.emit('plotly_hover',{points:[{x,y}]});
+                    const panel=document.getElementById(id+'Areas');
+                    return {expected:matches.sort(),actual:[...panel.querySelectorAll('tbody tr')].map(tr=>tr.cells[2].textContent).sort(),first:panel.querySelector('tbody tr')?.cells[2].textContent,open:panel.open,hover:local.hovertext[0]};
+                }""",chart)
+                assert result["expected"]==result["actual"],result
+                assert result["open"] and result["first"].startswith("2580"),result
+                assert "(RegSO)" in result["hover"],result
+                if len(result["expected"])>1:assert "DeSO på samma punkt" in result["hover"],result
+                page.locator("#"+chart+"Areas summary").click()
+
             expect(page.locator("#valuesTable tbody tr").first).to_be_visible()
             page.locator("#regression").check()
             page.wait_for_function("()=>document.getElementById('plot').data.some(t=>t.mode==='lines')")
