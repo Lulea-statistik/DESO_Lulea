@@ -4,10 +4,18 @@ let income,standard,names={},points=[],seq=0;
 const cache=new Map();
 const incomeIndex=(component,measure)=>income.components.indexOf(component)*income.measures.length+income.measures.indexOf(measure);
 let analysisAxes=null;
-let mapSeq=0, mapInstance=null, mapLayer=null;
+let mapSeq=0, mapInstance=null, mapLayer=null, mapAbort=null;
+const geoCache=new Map();
+async function loadCounty(version,county,signal){
+ const key=version+'-'+county;
+ if(geoCache.has(key)){const hit=geoCache.get(key);geoCache.delete(key);geoCache.set(key,hit);return hit}
+ const response=await fetch('geo/deso-'+key+'.json',{signal});if(!response.ok)throw Error('Geografiska data saknas: '+county);
+ const data=await response.json();if(signal.aborted)throw new DOMException('Avbruten','AbortError');
+ geoCache.set(key,data);while(geoCache.size>2)geoCache.delete(geoCache.keys().next().value);return data;
+}
 const mapColors=['#eff3ff','#bdd7e7','#6baed6','#3182bd','#08519c'];
 function invalidateMap(){
- mapSeq++;
+ mapSeq++;mapAbort?.abort();
  if(mapLayer){mapLayer.remove();mapLayer=null}
  $('mapRun').disabled=!ready;
  $('mapInfo').textContent='Visa karta för aktuella filter.';
@@ -16,6 +24,7 @@ function invalidateMap(){
 async function renderMap(){
  const token=++mapSeq,year=$('year').value,sex=$('sex').value,selected=$('focus').value,scope=$('mapScope').value,a=$('mapAxis').value;
  const version=Number(year)>=2024?'2025':'2018';
+ mapAbort?.abort();const controller=new AbortController();mapAbort=controller;
  $('mapRun').disabled=true;$('mapInfo').textContent='Läser statistik och geometrier…';
  $('mapLegend').replaceChildren();
  if(mapLayer){mapLayer.remove();mapLayer=null}
@@ -27,9 +36,7 @@ async function renderMap(){
  for(const county of counties){
  if(token!==mapSeq)return;
  $('mapInfo').textContent='Läser län '+county+' ('+(counties.indexOf(county)+1)+'/'+counties.length+')…';
- const response=await fetch('geo/deso-'+version+'-'+county+'.json');
- if(!response.ok)throw Error('Geografiska data saknas: '+county);
- const data=await response.json();
+ const data=await loadCounty(version,county,controller.signal);
  if(token!==mapSeq)return;
  for(const f of data.features)if(scope!=='local'||f.properties.desokod.startsWith(selected))features.push(f);
  }
@@ -110,6 +117,11 @@ async function renderTime(){
  }catch(e){if(token===timeSeq){$('timeInfo').textContent=e.message;Plotly.purge('timePlot')}}finally{if(token===timeSeq)$('timeRun').disabled=false}
 }
 
+function pairCorrelation(a,b){
+ let n=0,mx=0,my=0,xx=0,yy=0,xy=0;
+ for(const [code,x] of a){if(!b.has(code))continue;const y=b.get(code);n++;const dx=x-mx,dy=y-my;mx+=dx/n;my+=dy/n;xx+=dx*(x-mx);yy+=dy*(y-my);xy+=dx*(y-my)}
+ return {n,r:n>=3&&xx>0&&yy>0?Math.max(-1,Math.min(1,xy/Math.sqrt(xx*yy))):null};
+}
 let corrSeq=0;
 async function renderCorrelation(){
  const token=++corrSeq,year=$('year').value,sex=$('sex').value,selected=$('focus').value,comparison=$('comparison').value;
@@ -126,7 +138,7 @@ async function renderCorrelation(){
  const start=standard.ages.indexOf(age)*3;
  for(let i=0;i<2;i++){const values=new Map();for(const [code,row] of Object.entries(std))if(within(code)&&Number.isFinite(row[start+i]))values.set(code,row[start+i]);vars.push({name:standard.measures[i].replace(', procent',''),values})}
  const labels=vars.map(v=>v.name),z=[],counts=[];
- for(const a of vars){const zr=[],nr=[];for(const b of vars){const pairs=[];for(const [code,x] of a.values)if(b.values.has(code))pairs.push({x,y:b.values.get(code)});const fit=pairs.length>=3?regression(pairs):null;zr.push(fit?fit.r:null);nr.push(pairs.length)}z.push(zr);counts.push(nr)}
+ for(let i=0;i<vars.length;i++){z.push(Array(vars.length).fill(null));counts.push(Array(vars.length).fill(0))}for(let i=0;i<vars.length;i++)for(let j=i;j<vars.length;j++){const result=pairCorrelation(vars[i].values,vars[j].values);z[i][j]=z[j][i]=result.r;counts[i][j]=counts[j][i]=result.n}
  const name=municipalities.find(m=>m.value===selected)?.name||selected;
  $('corrTitle').textContent='Korrelationsmatris – '+year;
  $('corrInfo').textContent=(scope==='all'?'Hela Sverige':scope==='county'?'Länet för '+name:name)+' · '+measure+' · '+sex+' (inkomst) · '+age+' (ekonomisk standard)';
@@ -259,7 +271,7 @@ async function axis(a,year,sex){
 }
 async function render(){
  const token=++seq,year=$('year').value,sex=$('sex').value;
- invalidateTime();invalidateMap();
+ invalidateTime();invalidateMap();corrSeq++;extraSeq++;analysisAxes=null;
  $('export').disabled=true;$('status').textContent='Läser statistik…';
  try{
  const [x,y]=await Promise.all([axis('x',year,sex),axis('y',year,sex)]);
