@@ -86,6 +86,30 @@ with sync_playwright() as p:
         assert checked==set(income["years"])
         results.append({"page":filename,"scatter_pairs":n,"correlation_cells":len(cols)**2,"time_years":len(checked),"regression":"passed"})
         print(results[-1],flush=True)
+        # Verify the new source against its published package, including mixed axes.
+        quart=read("quartiles-manifest.json")
+        qr=read(f"quartiles-{year}.json")
+        page.locator("#ys").select_option("quartiles")
+        page.locator("#yc").select_option(quart["measures"][3])
+        page.wait_for_function("()=>document.getElementById('plot').layout?.yaxis?.title?.text?.includes('Kvartil 4')",timeout=90000)
+        expect(page.locator("#ya")).to_be_disabled()
+        expect(page.locator("#ym")).to_be_disabled()
+        count=check_scatter(plot(page,"plot"),a,column(qr,3))
+        assert count==len(a.keys()&column(qr,3).keys())
+        page.locator("#mapAxis").select_option("y")
+        page.locator("#mapRun").click()
+        expect(page.locator("#mapInfo")).to_contain_text("DeSO 2025",timeout=90000)
+        assert page.evaluate("()=>mapLayer.getLayers().length")==48
+        page.locator("#timeAxis").select_option("y")
+        page.locator("#timeRun").click()
+        expect(page.locator("#timeInfo")).to_contain_text("Median och kvartilintervall",timeout=120000)
+        for t in plot(page,"timePlot"):
+            if t.get("name")!="Luleå" or t.get("mode")!="lines+markers":continue
+            for y,med,d in zip(t["x"],t["y"],t["customdata"]):
+                v=list(column(read(f"quartiles-{y}.json"),3,"2580").values())
+                close(med,q(v,.5));assert d[0]==len(v)
+        results[-1]["quartile_mixed_pairs"]=count
+        print("TAB6684 mixed-axis check",filename,count,flush=True)
         page.close()
     browser.close()
 (OUT/"numeric-report.json").write_text(json.dumps(results,ensure_ascii=False,indent=2))
