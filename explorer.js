@@ -318,7 +318,7 @@ async function axis(a,year,sex){
 }
 async function render(){
  const token=++seq,year=$('year').value,sex=$('sex').value;
- invalidateTime();invalidateMap();corrSeq++;extraSeq++;analysisAxes=null;
+ invalidateTime();invalidateMap();if(quartilePage){deepSeq++;$('deepTimeRun').disabled=true;$('deepTimeInfo').textContent='Beräkna historik för vald kommun.';Plotly.purge('weightedTimePlot');Plotly.purge('dissimilarityPlot');}corrSeq++;extraSeq++;analysisAxes=null;
  $('export').disabled=true;$('status').textContent='Läser statistik…';
  try{
  const [x,y]=await Promise.all([axis('x',year,sex),axis('y',year,sex)]);
@@ -340,7 +340,7 @@ async function render(){
  await Plotly.react('plot',traces,{margin:{l:110,r:25,t:20,b:110},xaxis:{title:x.title,automargin:true},yaxis:{title:y.title,automargin:true},legend:{orientation:'h'},hovermode:'closest'},{responsive:true,displaylogo:false});
  if(token!==seq)return;
  scatterHover.bind();
- $('status').textContent=points.length.toLocaleString('sv-SE')+' områden med båda värdena · '+groups[1].length+' framhävda · '+year+(points.length?'':' · Inga gemensamma värden');$('export').disabled=!points.length;page=0;renderTable();analysisAxes={x,y};await renderDistributions();if(token===seq)await renderExtra();if(token===seq)await renderCorrelation();if(token===seq&&quartilePage)await renderQuartilePage();
+ $('status').textContent=points.length.toLocaleString('sv-SE')+' områden med båda värdena · '+groups[1].length+' framhävda · '+year+(points.length?'':' · Inga gemensamma värden');$('export').disabled=!points.length;page=0;renderTable();analysisAxes={x,y};await renderDistributions();if(token===seq)await renderExtra();if(token===seq)await renderCorrelation();if(token===seq&&quartilePage){await renderQuartilePage();if(token===seq)await renderDeepCharts();}
  }catch(e){if(token!==seq)return;$('status').textContent=e.message;points=[];analysisAxes=null;extraSeq++;corrSeq++;Plotly.purge('corrPlot');Plotly.purge('boxPlot');if(dedicated)Plotly.purge('agePlot');Plotly.purge('histPlot');Plotly.purge('rankPlot');renderTable();$('regStats').textContent='';Plotly.purge('plot')}
 }
 $('export').onclick=()=>{const url=URL.createObjectURL(new Blob(['\ufeff',Papa.unparse(points)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='deso-'+$('year').value+'.csv';a.click();URL.revokeObjectURL(url)};
@@ -356,6 +356,7 @@ $('export').onclick=()=>{const url=URL.createObjectURL(new Blob(['\ufeff',Papa.u
  opts('corrMeasure',income.measures,'Medelvärde för samtliga, tkr');opts('corrAge',standard.ages,'totalt ålder');for(const id of ['corrMeasure','corrAge','corrScope'])$(id).onchange=renderCorrelation;
  $('mapAxis').onchange=invalidateMap;$('mapScope').onchange=invalidateMap;$('mapRun').onclick=renderMap;
  $('timeAxis').onchange=invalidateTime;$('timeRun').onclick=renderTime;
+ if(quartilePage)$('deepTimeRun').onclick=renderDeepTime;
  if(quartilePage)$('quartileOrder').onchange=()=>renderQuartilePage().catch(e=>{$('quartileInfo').textContent=e.message});
  ready=true;await render()
  }catch(e){$('status').textContent=e.message}})();
@@ -377,4 +378,67 @@ async function renderQuartilePage(){
  if(token!==quartileSeq)return;
  const years=quartiles.years;
  await Plotly.react('nationalPlot',[4,5].map(i=>({type:'scatter',mode:'lines+markers',name:quartiles.measures[i],x:years,y:years.map(y=>quartiles.national_reference[y]?.[i]??null),connectgaps:false})),{margin:{l:80,r:20,t:20,b:70},xaxis:{title:'År',type:'category'},yaxis:{title:'Tkr'},legend:{orientation:'h'}},{responsive:true,displaylogo:false});
+}
+
+let deepSeq=0;
+const quartileColors=['#b91c1c','#f59e0b','#93c5fd','#1d4ed8'];
+function weightedQuartiles(entries){
+ const eligible=entries.filter(([k,v])=>v.slice(0,4).every(Number.isFinite)&&Number.isFinite(v[6])&&v[6]>0);
+ const total=eligible.reduce((s,[k,v])=>s+v[6],0);
+ const known=entries.reduce((s,[k,v])=>s+(Number.isFinite(v[6])&&v[6]>0?v[6]:0),0);
+ return {n:eligible.length,total,known,shares:[0,1,2,3].map(i=>total?eligible.reduce((s,[k,v])=>s+v[i]*v[6],0)/total:null)};
+}
+function dissimilarity(entries){
+ const eligible=entries.filter(([k,v])=>Number.isFinite(v[0])&&Number.isFinite(v[3])&&Number.isFinite(v[6])&&v[6]>0);
+ const pairs=eligible.map(([k,v])=>[v[0]*v[6]/100,v[3]*v[6]/100]);
+ const a=pairs.reduce((s,v)=>s+v[0],0),b=pairs.reduce((s,v)=>s+v[1],0);
+ return {n:eligible.length,value:a>0&&b>0?50*pairs.reduce((s,v)=>s+Math.abs(v[0]/a-v[1]/b),0):null};
+}
+async function renderDeepCharts(){
+ const token=++deepSeq,year=$('year').value,selected=$('focus').value,scope=$('comparison').value;
+ const rows=await load('data/quartiles-'+year+'.json');if(token!==deepSeq)return;
+ const entries=Object.entries(rows),local=entries.filter(([k])=>k.startsWith(selected));
+ const name=municipalities.find(m=>m.value===selected)?.name||selected;
+ const lookup=names[Number(year)>=2024?'2025':'2018'];
+ const w=weightedQuartiles(local),d=dissimilarity(local);
+ $('deepTitle').textContent='Fördjupad inkomstfördelning – '+name+' ('+year+')';
+ $('deepInfo').textContent=w.n+' av '+local.length+' DeSO ingår i viktningen · '+fmt(w.total)+' av '+fmt(w.known)+' personer med känt personantal i underlaget';
+ $('dissimilarityInfo').textContent='Valt år: '+fmt(d.value)+' av 100 ('+d.n+' DeSO). Historik beräknas med knappen ovan.';
+ const config={responsive:true,displaylogo:false};
+ await Plotly.react('weightedPlot',[0,1,2,3].map(i=>({type:'bar',name:'Kvartil '+(i+1),x:[name+' (skattning)','Riket (SCB)'],y:[w.shares[i],quartiles.national_reference[year]?.[i]??null],marker:{color:quartileColors[i]},hovertemplate:'%{x}<br>%{y:.2f} %<extra>Kvartil '+(i+1)+'</extra>'})),{barmode:'group',yaxis:{title:'Andel personer (%)',rangemode:'tozero'},legend:{orientation:'h'},margin:{l:65,r:20,t:20,b:70}},config);
+ if(token!==deepSeq)return;
+ for(const [id,numerator,denominator,title] of [['quartileRatioPlot',3,0,'Kvartil 4 / kvartil 1'],['incomeRatioPlot',5,4,'Medelinkomst / medianinkomst']]){
+ const vals=local.filter(([k,v])=>Number.isFinite(v[numerator])&&Number.isFinite(v[denominator])&&v[denominator]>0).map(([k,v])=>({k,r:v[numerator]/v[denominator]})).sort((a,b)=>b.r-a.r||a.k.localeCompare(b.k));
+ await Plotly.react(id,[{type:'bar',orientation:'h',y:vals.map(v=>v.k),x:vals.map(v=>v.r),customdata:vals.map(v=>lookup[v.k]?.[0]||v.k),marker:{color:'#2563eb'},hovertemplate:'%{customdata} (RegSO)<br>%{y}<br>Kvot: %{x:.3f}<extra></extra>'}],{height:Math.max(350,vals.length*20+100),margin:{l:110,r:20,t:25,b:65},title:{text:vals.length+' av '+local.length+' områden',font:{size:13}},xaxis:{title},yaxis:{type:'category',autorange:'reversed'},shapes:[{type:'line',xref:'x',yref:'paper',x0:1,x1:1,y0:0,y1:1,line:{dash:'dot',color:'#64748b'}}]},config);
+ if(token!==deepSeq)return;
+ }
+ const ps=entries.filter(([k,v])=>(scope==='all'||k.startsWith(scope==='county'?selected.slice(0,2):selected))&&Number.isFinite(v[0])&&Number.isFinite(v[3])).map(([region,v])=>({region,regso:lookup[region]?.[0]||region,kommun:lookup[region]?.[1]||region.slice(0,4),x:v[0],y:v[3]}));
+ const groups=[ps.filter(p=>!p.region.startsWith(selected)),ps.filter(p=>p.region.startsWith(selected))];
+ const hover=pointHover('quadrantPlot',groups,'x','y','Kvartil 1 (%)','Kvartil 4 (%)');
+ await Plotly.react('quadrantPlot',groups.map((g,i)=>({type:'scattergl',mode:'markers',name:i?name:'Övriga jämförelseområdet',x:g.map(p=>p.x),y:g.map(p=>p.y),customdata:g.map(p=>[p.regso,p.kommun,p.region]),hovertext:hover.texts[i],hovertemplate:'%{hovertext}<extra></extra>',marker:{color:i?'#2563eb':'#9ca3af',size:i?9:4,opacity:i?.95:.35}})),{xaxis:{title:'Kvartil 1 (%)',range:[0,100]},yaxis:{title:'Kvartil 4 (%)',range:[0,100]},shapes:[{type:'line',x0:25,x1:25,y0:0,y1:100,line:{dash:'dot',color:'#64748b'}},{type:'line',x0:0,x1:100,y0:25,y1:25,line:{dash:'dot',color:'#64748b'}}],legend:{orientation:'h'},hovermode:'closest',margin:{l:70,r:20,t:20,b:70}},config);
+ if(token!==deepSeq)return;hover.bind();$('deepTimeRun').disabled=false;
+}
+async function renderDeepTime(){
+ const token=++deepSeq,selected=$('focus').value,years=quartiles.years.slice().sort(),values=[];
+ $('deepTimeRun').disabled=true;
+ try{
+ for(const year of years){
+ if(token!==deepSeq)return;
+ $('deepTimeInfo').textContent='Läser '+year+'…';
+ const response=await fetch('data/quartiles-'+year+'.json');if(!response.ok)throw Error('Data saknas: '+year);
+ const rows=await response.json();if(token!==deepSeq)return;
+ const local=Object.entries(rows).filter(([k])=>k.startsWith(selected));
+ values.push({year:Number(year),w:weightedQuartiles(local),d:dissimilarity(local)});
+ }
+ const segments=[values.filter(v=>v.year<2024),values.filter(v=>v.year>=2024)];
+ const shape={type:'line',xref:'x',yref:'paper',x0:2023.5,x1:2023.5,y0:0,y1:1,line:{dash:'dot',color:'#64748b'}};
+ const layout={xaxis:{title:'År',dtick:1},shapes:[shape],annotations:[{x:2023.5,y:1,xref:'x',yref:'paper',text:'Ny DeSO-indelning',showarrow:false,yshift:12}],legend:{orientation:'h'},margin:{l:65,r:20,t:40,b:70}};
+ const config={responsive:true,displaylogo:false};
+ const traces=[0,1,2,3].flatMap(i=>segments.filter(s=>s.length).map((s,j)=>({type:'scatter',mode:'lines+markers',name:'Kvartil '+(i+1),legendgroup:String(i),showlegend:j===0,x:s.map(v=>v.year),y:s.map(v=>v.w.shares[i]),customdata:s.map(v=>[v.w.n,v.w.total]),line:{color:quartileColors[i]},connectgaps:false,hovertemplate:'%{x}<br>%{y:.2f} %<br>DeSO: %{customdata[0]}<br>Personer: %{customdata[1]}<extra></extra>'})));
+ traces.push({type:'scatter',mode:'lines',name:'Riket (SCB, samtliga kvartiler)',x:years.map(Number),y:years.map(y=>quartiles.national_reference[y]?.[0]??null),line:{color:'#64748b',dash:'dash'}});
+ await Plotly.react('weightedTimePlot',traces,{...layout,yaxis:{title:'Skattad andel (%)'}},config);
+ if(token!==deepSeq)return;
+ await Plotly.react('dissimilarityPlot',segments.filter(s=>s.length).map((s,j)=>({type:'scatter',mode:'lines+markers',name:'Dissimilaritetsindex',showlegend:j===0,x:s.map(v=>v.year),y:s.map(v=>v.d.value),customdata:s.map(v=>v.d.n),line:{color:'#2563eb'},connectgaps:false,hovertemplate:'%{x}<br>D: %{y:.2f}<br>DeSO: %{customdata}<extra></extra>'})),{...layout,yaxis:{title:'Index (0–100)',range:[0,100]}},config);
+ if(token===deepSeq)$('deepTimeInfo').textContent='Historik beräknad för '+values.length+' år.';
+ }catch(e){if(token===deepSeq)$('deepTimeInfo').textContent=e.message}finally{if(token===deepSeq)$('deepTimeRun').disabled=false}
 }
