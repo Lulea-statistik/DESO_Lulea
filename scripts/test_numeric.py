@@ -1,0 +1,92 @@
+import json,math,statistics,time
+from pathlib import Path
+from playwright.sync_api import sync_playwright,expect
+ROOT=Path("site/data")
+OUT=Path("browser-results");OUT.mkdir(exist_ok=True)
+def read(name):return json.loads((ROOT/name).read_text())
+income=read("manifest.json");standard=read("standard-manifest.json")
+def ix(c,m):return income["components"].index(c)*len(income["measures"])+income["measures"].index(m)
+def close(a,b):
+    if b is None:assert a is None,(a,b)
+    else:assert a is not None and math.isclose(a,b,rel_tol=1e-9,abs_tol=1e-9),(a,b)
+def pair(a,b):
+    keys=sorted(a.keys()&b.keys())
+    x=[a[k] for k in keys];y=[b[k] for k in keys]
+    return keys,x,y
+def corr(a,b):
+    keys,x,y=pair(a,b)
+    return (len(keys),statistics.correlation(x,y) if len(keys)>=3 and min(x)!=max(x) and min(y)!=max(y) else None)
+def column(rows,i,prefix=""):
+    return {k:v[i] for k,v in rows.items() if k.startswith(prefix) and v[i] is not None}
+def q(a,p):
+    if not a:return None
+    a=sorted(a);i=(len(a)-1)*p;j=math.floor(i)
+    return a[j]+(a[min(j+1,len(a)-1)]-a[j])*(i-j)
+def plot(page,id):
+    page.wait_for_function("(id)=>document.getElementById(id)?.data?.length>0",arg=id,timeout=90000)
+    return page.evaluate("(id)=>document.getElementById(id).data",id)
+def check_scatter(traces,a,b):
+    keys,x,y=pair(a,b)
+    actual={}
+    for t in traces:
+        if t.get("mode")!="markers":continue
+        for row,v,w in zip(t["customdata"],t["x"],t["y"]):
+            k=row[2];assert k not in actual;actual[k]=(v,w)
+    assert set(actual)==set(keys)
+    for k,v,w in zip(keys,x,y):close(actual[k][0],v);close(actual[k][1],w)
+    return len(keys)
+results=[]
+with sync_playwright() as p:
+    browser=p.chromium.launch(args=["--enable-unsafe-swiftshader"])
+    for filename in ("index.html","ekonomisk-standard.html"):
+        page=browser.new_page(viewport={"width":1440,"height":1000})
+        page.set_default_timeout(60000)
+        page.goto("http://127.0.0.1:8765/"+filename,wait_until="domcontentloaded")
+        expect(page.locator("#status")).to_contain_text("områden med båda värdena",timeout=90000)
+        year=page.locator("#year").input_value();sex=page.locator("#sex").input_value()
+        rows=read(f"{year}-{sex}.json");std=read(f"standard-{year}.json")
+        def axis(a):
+            if page.locator("#"+a+"s").input_value()=="standard":
+                i=standard["ages"].index(page.locator("#"+a+"a").input_value())*len(standard["measures"])+standard["measures"].index(page.locator("#"+a+"c").input_value())
+                return column(std,i),("standard",i)
+            i=ix(page.locator("#"+a+"c").input_value(),page.locator("#"+a+"m").input_value())
+            return column(rows,i),("income",i)
+        a,spec=axis("x");b,_=axis("y")
+        n=check_scatter(plot(page,"plot"),a,b)
+        matrix=plot(page,"corrPlot")[0]
+        measure=page.locator("#corrMeasure").input_value()
+        age=standard["ages"].index(page.locator("#corrAge").input_value())
+        cols=[column(rows,ix(c,measure)) for c in income["components"]]+[column(std,age*len(standard["measures"])+i) for i in range(2)]
+        assert len(matrix["z"])==len(cols)
+        for i,x in enumerate(cols):
+            for j,y in enumerate(cols):
+                count,r=corr(x,y)
+                assert matrix["customdata"][i][j]==count
+                close(matrix["z"][i][j],r)
+        page.locator("#regression").check()
+        page.wait_for_function("()=>document.getElementById('plot').data.some(t=>t.mode==='lines')")
+        traces=plot(page,"plot")
+        keys,x,y=pair(a,b)
+        slope,intercept=statistics.linear_regression(x,y)
+        line=next(t for t in traces if t.get("mode")=="lines")
+        for v,w in zip(line["x"],line["y"]):close(w,intercept+slope*v)
+        page.locator("#timeRun").click()
+        expect(page.locator("#timeInfo")).to_contain_text("Median och kvartilintervall",timeout=120000)
+        times=plot(page,"timePlot")
+        local=[t for t in times if t.get("name")=="Luleå" and t.get("mode")=="lines+markers"]
+        checked=set()
+        for trace in local:
+            for y,med,details in zip(trace["x"],trace["y"],trace["customdata"]):
+                source,i=spec
+                pack=read(f"standard-{y}.json" if source=="standard" else f"{y}-{sex}.json")
+                values=list(column(pack,i,"2580").values())
+                assert details[0]==len(values)
+                close(med,q(values,.5));close(details[1],q(values,.25));close(details[2],q(values,.75))
+                checked.add(str(y))
+        assert checked==set(income["years"])
+        results.append({"page":filename,"scatter_pairs":n,"correlation_cells":len(cols)**2,"time_years":len(checked),"regression":"passed"})
+        print(results[-1],flush=True)
+        page.close()
+    browser.close()
+(OUT/"numeric-report.json").write_text(json.dumps(results,ensure_ascii=False,indent=2))
+assert len(results)==2
