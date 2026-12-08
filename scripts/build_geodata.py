@@ -4,8 +4,7 @@ from collections import defaultdict
 import fiona
 from shapely.geometry import shape,mapping,MultiPolygon
 from shapely.validation import explain_validity
-from shapely import make_valid
-from shapely.ops import transform
+from shapely import make_valid, segmentize, transform
 from pyproj import CRS,Transformer
 root=Path(sys.argv[1])
 out=root/"geo";out.mkdir(exist_ok=True)
@@ -27,10 +26,17 @@ for version in (2018,2025):
             codes.add(code)
             g=shape(f.geometry)
             assert g.is_valid and not g.is_empty and g.geom_type in ("Polygon","MultiPolygon"),code
-            projected=transform(tr.transform,g)
+            projected=transform(g,tr.transform,interleaved=False)
             if not projected.is_valid:
                 reason=explain_validity(projected)
-                fixed=make_valid(projected)
+                # Densify in the verified metric CRS before nonlinear projection.
+                # This preserves the source straight edges while reducing chord error.
+                original_projected=projected
+                for step in (100,25,5):
+                    projected=transform(segmentize(g,step),tr.transform,interleaved=False)
+                    if projected.is_valid:
+                        break
+                fixed=projected if projected.is_valid else make_valid(projected)
                 def polygons(geom):
                     if geom.geom_type=="Polygon":
                         yield geom
@@ -41,11 +47,11 @@ for version in (2018,2025):
                 assert parts,(code,reason,fixed.geom_type)
                 candidate=parts[0] if len(parts)==1 else MultiPolygon(parts)
                 assert candidate.is_valid and not candidate.is_empty,(code,reason)
-                restored=transform(back.transform,candidate)
+                restored=transform(candidate,back.transform,interleaved=False)
                 assert restored.is_valid,(code,"invalid roundtrip")
                 area_delta=abs(restored.area-g.area)/g.area
                 symmetric_delta=g.symmetric_difference(restored).area/g.area
-                entry={"code":code,"reason":reason,"before_type":projected.geom_type,"after_type":candidate.geom_type,"relative_area_delta":area_delta,"relative_symmetric_difference":symmetric_delta}
+                entry={"code":code,"reason":reason,"densification_step_m":step,"before_type":original_projected.geom_type,"after_type":candidate.geom_type,"relative_area_delta":area_delta,"relative_symmetric_difference":symmetric_delta}
                 print("Projection repair",version,entry,flush=True)
                 assert area_delta<=1e-6 and symmetric_delta<=1e-6,entry
                 repairs.append(entry)
