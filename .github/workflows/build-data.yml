@@ -49,11 +49,18 @@ jobs:
           du -sh site
           python scripts/check_site.py site
           python -u scripts/compact_income.py site/data
+          python -u scripts/check_map_data.py site
+          node --check site/explorer.js
           du -sh site
       - uses: actions/upload-artifact@v4
         with:
           name: deso-year-packs
           path: site/data/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: map-quality-report
+          path: site/map-quality.json
           retention-days: 7
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
