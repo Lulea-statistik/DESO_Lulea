@@ -62,6 +62,7 @@ jobs:
           server=$!
           trap 'kill "$server" || true' EXIT
           python -u scripts/test_browser.py
+          python -u scripts/test_numeric.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
