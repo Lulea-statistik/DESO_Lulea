@@ -2,6 +2,7 @@ const $=id=>document.getElementById(id);
 const dedicated=!!document.querySelector('[data-standard]');
 let income,standard,names={},points=[],seq=0;
 const cache=new Map();
+const incomeIndex=(component,measure)=>income.components.indexOf(component)*income.measures.length+income.measures.indexOf(measure);
 let analysisAxes=null;
 let timeSeq=0;
 function invalidateTime(){
@@ -24,13 +25,13 @@ async function renderTime(){
  for(const year of years){
  if(token!==timeSeq)return;
  $('timeInfo').textContent='Läser '+year+'…';
- const path=src==='standard'?'data/standard-'+year+'.json':'data/'+encodeURIComponent(year+'-'+sex)+'.csv';
+ const path=src==='standard'?'data/standard-'+year+'.json':'data/'+encodeURIComponent(year+'-'+sex)+'.json';
  // Read sequentially; do not retain all fourteen large CSV partitions.
  const res=await fetch(path);if(!res.ok)throw Error('Data saknas: '+path);
  const groups=[[],[]];
  const add=(code,v)=>{if(!Number.isFinite(v))return;if(comparison==='county'&&!code.startsWith(selected.slice(0,2)))return;if(comparison==='local'&&!code.startsWith(selected))return;groups[Number(code.startsWith(selected))].push(v)};
  if(src==='standard'){const data=await res.json(),idx=standard.ages.indexOf(age)*3+standard.measures.indexOf(c);for(const [code,row] of Object.entries(data))add(code,row[idx])}
- else{const parsed=Papa.parse(await res.text(),{header:true,skipEmptyLines:true});if(parsed.errors.length)throw Error('CSV-fel: '+path);for(const r of parsed.data)if(r.component===c&&r.measure===m&&r.value.trim()!=='')add(r.region,Number(r.value))}
+ else{const data=await res.json(),idx=incomeIndex(c,m);for(const [code,row] of Object.entries(data))add(code,row[idx])}
  if(token!==timeSeq)return;
  for(let g=0;g<2;g++){const v=groups[g].sort((a,b)=>a-b);results[g].push({year:Number(year),n:v.length,q1:quantileSorted(v,.25),median:quantileSorted(v,.5),q3:quantileSorted(v,.75)})}
  }
@@ -60,11 +61,11 @@ async function renderCorrelation(){
  const measure=$('corrMeasure').value,age=$('corrAge').value;
  $('corrInfo').textContent='Beräknar korrelationer…';
  try{
- const [rows,std]=await Promise.all([load('data/'+encodeURIComponent(year+'-'+sex)+'.csv','csv'),load('data/standard-'+year+'.json')]);
+ const [rows,std]=await Promise.all([load('data/'+encodeURIComponent(year+'-'+sex)+'.json'),load('data/standard-'+year+'.json')]);
  if(token!==corrSeq)return;
  const vars=income.components.map(c=>({name:c,values:new Map()}));
  const by=new Map(vars.map(v=>[v.name,v.values]));
- for(const r of rows){if(r.measure!==measure||!within(r.region)||!by.has(r.component)||r.value.trim()==='')continue;const v=Number(r.value);if(Number.isFinite(v))by.get(r.component).set(r.region,v)}
+ for(const [code,row] of Object.entries(rows)){if(!within(code))continue;for(const [component,values] of by){const v=row[incomeIndex(component,measure)];if(Number.isFinite(v))values.set(code,v)}}
  const start=standard.ages.indexOf(age)*3;
  for(let i=0;i<2;i++){const values=new Map();for(const [code,row] of Object.entries(std))if(within(code)&&Number.isFinite(row[start+i]))values.set(code,row[start+i]);vars.push({name:standard.measures[i].replace(', procent',''),values})}
  const labels=vars.map(v=>v.name),z=[],counts=[];
@@ -172,9 +173,9 @@ $('prevPage').onclick=()=>{page--;renderTable()};
 $('nextPage').onclick=()=>{page++;renderTable()};
 $('regression').onchange=()=>{if(ready)render()};
 
-async function load(path,type='json'){
- if(!cache.has(path)){const p=fetch(path).then(async r=>{if(!r.ok)throw Error('Data saknas: '+path);if(type==='csv'){const v=Papa.parse(await r.text(),{header:true,skipEmptyLines:true});if(v.errors.length)throw Error('CSV-fel: '+path);return v.data}return r.json()});cache.set(path,p);p.catch(()=>cache.delete(path))}
- return cache.get(path)
+async function load(path){
+ if(!cache.has(path)){const p=fetch(path).then(async r=>{if(!r.ok)throw Error('Data saknas: '+path);return r.json()});cache.set(path,p);p.catch(()=>{if(cache.get(path)===p)cache.delete(path)})}
+ const result=cache.get(path);if(/^data\/(?:standard-)?\d{4}(?:-[^.]+)?\.json$/.test(path)){cache.delete(path);cache.set(path,result);const annual=[...cache.keys()].filter(k=>/^data\/(?:standard-)?\d{4}(?:-[^.]+)?\.json$/.test(k));while(annual.length>4)cache.delete(annual.shift())}return result
 }
 function opts(id,values,selected){$(id).replaceChildren(...values.map(v=>new Option(v.label??v,v.value??v)));if(selected&&values.some(v=>(v.value??v)===selected))$(id).value=selected}
 function configure(a,initial=false){
@@ -196,7 +197,7 @@ async function axis(a,year,sex){
  return {values,title:c+' · '+age,source:'TAB6685',group:age}
  }
  const rows=await load('data/'+encodeURIComponent(year+'-'+sex)+'.csv','csv');
- for(const row of rows){if(row.component===c&&row.measure===m&&row.value.trim()!==''&&Number.isFinite(Number(row.value)))values.set(row.region,Number(row.value))}
+ const idx=incomeIndex(c,m);for(const [code,row] of Object.entries(rows)){if(Number.isFinite(row[idx]))values.set(code,row[idx])}
  return {values,title:c+' · '+m+' · '+sex,source:'TAB6683',group:sex}
 }
 async function render(){
