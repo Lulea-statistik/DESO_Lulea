@@ -35,6 +35,9 @@ jobs:
       - name: Download economic standard
         run: curl --fail --location --show-error --progress-bar --connect-timeout 30 --max-time 600 --retry 2 --output standard.zip 'https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/TAB6685_sv.zip'
       - run: python -u scripts/build_standard.py standard.zip site/data
+      - name: Download income quartiles
+        run: curl --fail --location --show-error --retry 2 --max-time 600 -o quartiles.zip 'https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/TAB6684_sv.zip'
+      - run: python -u scripts/build_quartiles.py quartiles.zip site/data
       - name: Download verified DeSO boundaries
         run: |
           pip install fiona shapely pyproj
