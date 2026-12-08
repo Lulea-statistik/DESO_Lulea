@@ -35,6 +35,13 @@ jobs:
       - name: Download economic standard
         run: curl --fail --location --show-error --progress-bar --connect-timeout 30 --max-time 600 --retry 2 --output standard.zip 'https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/TAB6685_sv.zip'
       - run: python -u scripts/build_standard.py standard.zip site/data
+      - name: Download verified DeSO boundaries
+        run: |
+          pip install fiona shapely pyproj
+          for version in 2018 2025; do
+            curl --fail --location --show-error --retry 2 --connect-timeout 30 --max-time 600 -o "deso-${version}.gpkg" "https://geodata.scb.se/geoserver/stat/wfs?REQUEST=GetFeature&TYPENAMES=stat%3ADeSO_${version}&outputFormat=geopackage&service=WFS&version=1.1.0"
+          done
+      - run: python -u scripts/build_geodata.py site
       - name: Assemble static site
         run: |
           cp index.html ekonomisk-standard.html explorer.js site/
