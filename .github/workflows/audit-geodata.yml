@@ -1,0 +1,29 @@
+name: Audit DeSO geodata
+on:
+  pull_request:
+    paths:
+      - .github/workflows/audit-geodata.yml
+      - scripts/audit_geodata.py
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install fiona shapely pyproj
+      - name: Download official boundaries
+        run: |
+          for version in 2018 2025; do
+            curl --fail --location --show-error --retry 2 --connect-timeout 30 --max-time 600 -o "deso-${version}.gpkg" "https://geodata.scb.se/geoserver/stat/wfs?REQUEST=GetFeature&TYPENAMES=stat%3ADeSO_${version}&outputFormat=geopackage&service=WFS&version=1.1.0"
+          done
+      - run: python -u scripts/audit_geodata.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deso-geodata-audit
+          path: geodata-audit.json
