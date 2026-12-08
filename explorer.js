@@ -3,6 +3,30 @@ const dedicated=!!document.querySelector('[data-standard]');
 let income,standard,names={},points=[],seq=0;
 const cache=new Map();
 let analysisAxes=null;
+let corrSeq=0;
+async function renderCorrelation(){
+ const token=++corrSeq,year=$('year').value,sex=$('sex').value,selected=$('focus').value,comparison=$('comparison').value;
+ const scope=$('corrScope').value==='local'?'local':comparison;
+ const within=code=>scope==='all'||code.startsWith(scope==='county'?selected.slice(0,2):selected);
+ const measure=$('corrMeasure').value,age=$('corrAge').value;
+ $('corrInfo').textContent='Beräknar korrelationer…';
+ try{
+ const [rows,std]=await Promise.all([load('data/'+encodeURIComponent(year+'-'+sex)+'.csv','csv'),load('data/standard-'+year+'.json')]);
+ if(token!==corrSeq)return;
+ const vars=income.components.map(c=>({name:c,values:new Map()}));
+ const by=new Map(vars.map(v=>[v.name,v.values]));
+ for(const r of rows){if(r.measure!==measure||!within(r.region)||!by.has(r.component)||r.value.trim()==='')continue;const v=Number(r.value);if(Number.isFinite(v))by.get(r.component).set(r.region,v)}
+ const start=standard.ages.indexOf(age)*3;
+ for(let i=0;i<2;i++){const values=new Map();for(const [code,row] of Object.entries(std))if(within(code)&&Number.isFinite(row[start+i]))values.set(code,row[start+i]);vars.push({name:standard.measures[i].replace(', procent',''),values})}
+ const labels=vars.map(v=>v.name),z=[],counts=[];
+ for(const a of vars){const zr=[],nr=[];for(const b of vars){const pairs=[];for(const [code,x] of a.values)if(b.values.has(code))pairs.push({x,y:b.values.get(code)});const fit=pairs.length>=3?regression(pairs):null;zr.push(fit?fit.r:null);nr.push(pairs.length)}z.push(zr);counts.push(nr)}
+ const name=municipalities.find(m=>m.value===selected)?.name||selected;
+ $('corrTitle').textContent='Korrelationsmatris – '+year;
+ $('corrInfo').textContent=(scope==='all'?'Hela Sverige':scope==='county'?'Länet för '+name:name)+' · '+measure+' · '+sex+' (inkomst) · '+age+' (ekonomisk standard)';
+ await Plotly.react('corrPlot',[{type:'heatmap',x:labels,y:labels,z,customdata:counts,zmin:-1,zmax:1,colorscale:[[0,'#b91c1c'],[.5,'#ffffff'],[1,'#2563eb']],hoverongaps:false,hovertemplate:'%{y} × %{x}<br>r: %{z:.3f}<br>n: %{customdata}<extra></extra>',colorbar:{title:'Pearson r'}}],{height:Math.max(650,labels.length*31+220),margin:{l:245,r:65,t:20,b:240},xaxis:{tickangle:-60,automargin:true},yaxis:{autorange:'reversed',automargin:true}},{responsive:true,displaylogo:false});
+ }catch(e){if(token===corrSeq){$('corrInfo').textContent=e.message;Plotly.purge('corrPlot')}}
+}
+
 let extraSeq=0;
 async function renderExtra(){
  if(!analysisAxes)return;
@@ -147,8 +171,8 @@ async function render(){
  if($('regression').checked&&localFit&&comparison!=='local'){traces.push({type:'scatter',mode:'lines',name:'Regression – '+municipality,x:[localFit.lo,localFit.hi],y:[localFit.intercept+localFit.slope*localFit.lo,localFit.intercept+localFit.slope*localFit.hi],line:{color:'#2563eb',width:2},hoverinfo:'skip'})}
  await Plotly.react('plot',traces,{margin:{l:110,r:25,t:20,b:110},xaxis:{title:x.title,automargin:true},yaxis:{title:y.title,automargin:true},legend:{orientation:'h'},hovermode:'closest'},{responsive:true,displaylogo:false});
  if(token!==seq)return;
- $('status').textContent=points.length.toLocaleString('sv-SE')+' områden med båda värdena · '+groups[1].length+' framhävda · '+year+(points.length?'':' · Inga gemensamma värden');$('export').disabled=!points.length;page=0;renderTable();analysisAxes={x,y};await renderDistributions();if(token===seq)await renderExtra();
- }catch(e){if(token!==seq)return;$('status').textContent=e.message;points=[];analysisAxes=null;extraSeq++;Plotly.purge('boxPlot');if(dedicated)Plotly.purge('agePlot');Plotly.purge('histPlot');Plotly.purge('rankPlot');renderTable();$('regStats').textContent='';Plotly.purge('plot')}
+ $('status').textContent=points.length.toLocaleString('sv-SE')+' områden med båda värdena · '+groups[1].length+' framhävda · '+year+(points.length?'':' · Inga gemensamma värden');$('export').disabled=!points.length;page=0;renderTable();analysisAxes={x,y};await renderDistributions();if(token===seq)await renderExtra();if(token===seq)await renderCorrelation();
+ }catch(e){if(token!==seq)return;$('status').textContent=e.message;points=[];analysisAxes=null;extraSeq++;corrSeq++;Plotly.purge('corrPlot');Plotly.purge('boxPlot');if(dedicated)Plotly.purge('agePlot');Plotly.purge('histPlot');Plotly.purge('rankPlot');renderTable();$('regStats').textContent='';Plotly.purge('plot')}
 }
 $('export').onclick=()=>{const url=URL.createObjectURL(new Blob(['\ufeff',Papa.unparse(points)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='deso-'+$('year').value+'.csv';a.click();URL.revokeObjectURL(url)};
 (async()=>{try{
@@ -157,8 +181,9 @@ $('export').onclick=()=>{const url=URL.createObjectURL(new Blob(['\ufeff',Papa.u
  municipalities=[...mun].map(([value,name])=>({value,name,label:name+' ('+value+')'})).sort((a,b)=>a.name.localeCompare(b.name,'sv'));
  opts('focus',municipalities,'2580');
  for(const a of ['x','y']){opts(a+'s',dedicated?[{value:'standard',label:'Ekonomisk standard'}]:[{value:'income',label:'Inkomststruktur'},{value:'standard',label:'Ekonomisk standard'}]);configure(a,true)}
- for(const el of document.querySelectorAll('select:not(#tableScope):not(#histAxis):not(#rankAxis):not(#rankOrder):not(#boxAxis):not(#ageMeasure)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);render()};
+ for(const el of document.querySelectorAll('select:not(#tableScope):not(#histAxis):not(#rankAxis):not(#rankOrder):not(#boxAxis):not(#ageMeasure):not(#corrMeasure):not(#corrAge):not(#corrScope)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);render()};
  for(const id of ['histAxis','rankAxis','rankOrder'])$(id).onchange=()=>renderDistributions().catch(e=>{$('rankInfo').textContent=e.message});
  for(const id of ['boxAxis','ageMeasure'])if($(id))$(id).onchange=()=>renderExtra().catch(e=>{$('status').textContent=e.message});
+ opts('corrMeasure',income.measures,'Medelvärde för samtliga, tkr');opts('corrAge',standard.ages,'totalt ålder');for(const id of ['corrMeasure','corrAge','corrScope'])$(id).onchange=renderCorrelation;
  ready=true;await render()
  }catch(e){$('status').textContent=e.message}})();
