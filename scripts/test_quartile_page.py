@@ -36,6 +36,37 @@ with sync_playwright() as p:
     for i,t in zip((4,5),traces):
         assert t["x"]==m["years"]
         assert t["y"]==[m["national_reference"][y][i] for y in m["years"]]
+    # Independent reference checks on the selected municipality and year.
+    page.wait_for_function("()=>document.getElementById('quadrantPlot').data?.length===2 && !document.getElementById('deepTimeRun').disabled",timeout=90000)
+    rows=json.loads((root/"quartiles-2023.json").read_text())
+    local={k:v for k,v in rows.items() if k.startswith("2582")}
+    eligible=[v for v in local.values() if all(x is not None for x in v[:4]) and v[6] is not None and v[6]>0]
+    total=sum(v[6] for v in eligible)
+    import math
+    def close(a,b):
+        assert math.isclose(a,b,abs_tol=1e-8,rel_tol=1e-8),(a,b)
+    traces=page.evaluate("()=>document.getElementById('weightedPlot').data")
+    for i,t in enumerate(traces):
+        close(t["y"][0],sum(v[i]*v[6] for v in eligible)/total)
+        assert t["y"][1]==m["national_reference"]["2023"][i]
+    for chart,a,b in (("quartileRatioPlot",3,0),("incomeRatioPlot",5,4)):
+        t=page.evaluate("(id)=>document.getElementById(id).data[0]",chart)
+        expected={k:v[a]/v[b] for k,v in local.items() if v[a] is not None and v[b] is not None and v[b]>0}
+        assert set(t["y"])==set(expected)
+        for k,r in zip(t["y"],t["x"]):close(r,expected[k])
+    page.locator("#deepTimeRun").click()
+    expect(page.locator("#deepTimeInfo")).to_contain_text("14 år",timeout=120000)
+    traces=page.evaluate("()=>document.getElementById('dissimilarityPlot').data")
+    checked=set()
+    for t in traces:
+        for year,value in zip(t["x"],t["y"]):
+            rows=json.loads((root/f"quartiles-{year}.json").read_text())
+            pairs=[(v[0]*v[6],v[3]*v[6]) for k,v in rows.items() if k.startswith("2582") and all(v[i] is not None for i in (0,3,6)) and v[6]>0]
+            a=sum(x for x,y in pairs);b=sum(y for x,y in pairs)
+            if a and b:close(value,50*sum(abs(x/a-y/b) for x,y in pairs))
+            else:assert value is None
+            checked.add(str(year))
+    assert checked==set(m["years"])
     assert not errors,errors
     page.screenshot(path="browser-results/quartile-page.png")
     browser.close()
