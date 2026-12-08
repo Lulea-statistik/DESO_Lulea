@@ -132,19 +132,20 @@ async function renderCorrelation(){
  const measure=$('corrMeasure').value,age=$('corrAge').value;
  $('corrInfo').textContent='Beräknar korrelationer…';
  try{
- const [rows,std]=await Promise.all([load('data/'+encodeURIComponent(year+'-'+sex)+'.json'),load('data/standard-'+year+'.json')]);
+ const [rows,std,qr]=await Promise.all([load('data/'+encodeURIComponent(year+'-'+sex)+'.json'),load('data/standard-'+year+'.json'),load('data/quartiles-'+year+'.json')]);
  if(token!==corrSeq)return;
  const vars=income.components.map(c=>({name:c,values:new Map()}));
  const by=new Map(vars.map(v=>[v.name,v.values]));
  for(const [code,row] of Object.entries(rows)){if(!within(code))continue;for(const [component,values] of by){const v=row[incomeIndex(component,measure)];if(Number.isFinite(v))values.set(code,v)}}
  const start=standard.ages.indexOf(age)*3;
  for(let i=0;i<2;i++){const values=new Map();for(const [code,row] of Object.entries(std))if(within(code)&&Number.isFinite(row[start+i]))values.set(code,row[start+i]);vars.push({name:standard.measures[i].replace(', procent',''),values})}
+ for(let i=0;i<quartiles.measures.length;i++){const values=new Map();for(const [code,row] of Object.entries(qr))if(within(code)&&Number.isFinite(row[i]))values.set(code,row[i]);vars.push({name:'Inkomstfördelning: '+quartiles.measures[i],values})}
  const labels=vars.map(v=>v.name),z=[],counts=[];
  for(let i=0;i<vars.length;i++){z.push(Array(vars.length).fill(null));counts.push(Array(vars.length).fill(0))}for(let i=0;i<vars.length;i++)for(let j=i;j<vars.length;j++){const result=pairCorrelation(vars[i].values,vars[j].values);z[i][j]=z[j][i]=result.r;counts[i][j]=counts[j][i]=result.n}
  const name=municipalities.find(m=>m.value===selected)?.name||selected;
  $('corrTitle').textContent='Korrelationsmatris – '+year;
- $('corrInfo').textContent=(scope==='all'?'Hela Sverige':scope==='county'?'Länet för '+name:name)+' · '+measure+' · '+sex+' (inkomst) · '+age+' (ekonomisk standard)';
- await Plotly.react('corrPlot',[{type:'heatmap',x:labels,y:labels,z,customdata:counts,zmin:-1,zmax:1,colorscale:[[0,'#b91c1c'],[.5,'#ffffff'],[1,'#2563eb']],hoverongaps:false,hovertemplate:'%{y} × %{x}<br>r: %{z:.3f}<br>n: %{customdata}<extra></extra>',colorbar:{title:'Pearson r'}}],{height:Math.max(650,labels.length*31+220),margin:{l:245,r:65,t:20,b:240},xaxis:{tickangle:-60,automargin:true},yaxis:{autorange:'reversed',automargin:true}},{responsive:true,displaylogo:false});
+ $('corrInfo').textContent=(scope==='all'?'Hela Sverige':scope==='county'?'Länet för '+name:name)+' · '+measure+' · '+sex+' (inkomst) · '+age+' (ekonomisk standard) · Inkomstfördelning: samtliga personer';
+ await Plotly.react('corrPlot',[{type:'heatmap',x:labels,y:labels,z,customdata:counts,zmin:-1,zmax:1,colorscale:[[0,'#b91c1c'],[.5,'#ffffff'],[1,'#2563eb']],hoverongaps:false,hovertemplate:'%{y} × %{x}<br>r: %{z:.3f}<br>n: %{customdata}<extra></extra>',colorbar:{title:'Pearson r'}}],{height:Math.max(650,labels.length*31+300),margin:{l:290,r:65,t:20,b:300},xaxis:{tickangle:-60,automargin:true},yaxis:{autorange:'reversed',automargin:true}},{responsive:true,displaylogo:false});
  }catch(e){if(token===corrSeq){$('corrInfo').textContent=e.message;Plotly.purge('corrPlot')}}
 }
 

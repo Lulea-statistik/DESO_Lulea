@@ -4,7 +4,7 @@ from playwright.sync_api import sync_playwright,expect
 ROOT=Path("site/data")
 OUT=Path("browser-results");OUT.mkdir(exist_ok=True)
 def read(name):return json.loads((ROOT/name).read_text())
-income=read("manifest.json");standard=read("standard-manifest.json")
+income=read("manifest.json");standard=read("standard-manifest.json");quartiles=read("quartiles-manifest.json")
 def ix(c,m):return income["components"].index(c)*len(income["measures"])+income["measures"].index(m)
 def close(a,b):
     if b is None:assert a is None,(a,b)
@@ -38,7 +38,7 @@ def check_scatter(traces,a,b):
 results=[]
 with sync_playwright() as p:
     browser=p.chromium.launch(args=["--enable-unsafe-swiftshader"])
-    for filename in ("index.html","ekonomisk-standard.html"):
+    for filename in ("index.html","ekonomisk-standard.html","inkomstfordelning.html"):
         page=browser.new_page(viewport={"width":1440,"height":1000})
         page.set_default_timeout(60000)
         page.goto("http://127.0.0.1:8765/"+filename,wait_until="domcontentloaded")
@@ -46,6 +46,9 @@ with sync_playwright() as p:
         year=page.locator("#year").input_value();sex=page.locator("#sex").input_value()
         rows=read(f"{year}-{sex}.json");std=read(f"standard-{year}.json")
         def axis(a):
+            if page.locator("#"+a+"s").input_value()=="quartiles":
+                i=quartiles["measures"].index(page.locator("#"+a+"c").input_value())
+                return column(read(f"quartiles-{year}.json"),i),("quartiles",i)
             if page.locator("#"+a+"s").input_value()=="standard":
                 i=standard["ages"].index(page.locator("#"+a+"a").input_value())*len(standard["measures"])+standard["measures"].index(page.locator("#"+a+"c").input_value())
                 return column(std,i),("standard",i)
@@ -57,7 +60,10 @@ with sync_playwright() as p:
         measure=page.locator("#corrMeasure").input_value()
         age=standard["ages"].index(page.locator("#corrAge").input_value())
         cols=[column(rows,ix(c,measure)) for c in income["components"]]+[column(std,age*len(standard["measures"])+i) for i in range(2)]
-        assert len(matrix["z"])==len(cols)
+        qr=read(f"quartiles-{year}.json")
+        cols.extend(column(qr,i) for i in range(len(quartiles["measures"])))
+        assert len(matrix["z"])==len(cols)==26
+        assert matrix["x"][-7:]==["Inkomstfördelning: "+m for m in quartiles["measures"]]
         for i,x in enumerate(cols):
             for j,y in enumerate(cols):
                 count,r=corr(x,y)
@@ -78,7 +84,7 @@ with sync_playwright() as p:
         for trace in local:
             for y,med,details in zip(trace["x"],trace["y"],trace["customdata"]):
                 source,i=spec
-                pack=read(f"standard-{y}.json" if source=="standard" else f"{y}-{sex}.json")
+                pack=read(f"quartiles-{y}.json" if source=="quartiles" else f"standard-{y}.json" if source=="standard" else f"{y}-{sex}.json")
                 values=list(column(pack,i,"2580").values())
                 assert details[0]==len(values)
                 close(med,q(values,.5));close(details[1],q(values,.25));close(details[2],q(values,.75))
@@ -113,4 +119,4 @@ with sync_playwright() as p:
         page.close()
     browser.close()
 (OUT/"numeric-report.json").write_text(json.dumps(results,ensure_ascii=False,indent=2))
-assert len(results)==2
+assert len(results)==3
