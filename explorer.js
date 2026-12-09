@@ -4,6 +4,22 @@ const quartilePage=!!document.querySelector('[data-quartiles]');
 const standalone=document.querySelector('main')?.dataset.view||'';
 let income,standard,quartiles,referenceGroups,names={},points=[],seq=0;
 const cache=new Map();
+const libraries=new Map();
+function library(url,css=false){
+ if(libraries.has(url))return libraries.get(url);
+ const p=new Promise((resolve,reject)=>{
+ const el=document.createElement(css?'link':'script');
+ if(css){el.rel='stylesheet';el.href=url}else{el.src=url;el.async=true}
+ el.onload=()=>resolve();el.onerror=()=>{el.remove();reject(Error('Bibliotek kunde inte laddas: '+url))};
+ document.head.append(el);
+ });
+ libraries.set(url,p);p.catch(()=>{if(libraries.get(url)===p)libraries.delete(url)});
+ return p;
+}
+const ensurePlotly=()=>library('https://cdn.plot.ly/plotly-2.35.2.min.js');
+const ensurePapa=()=>library('https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js');
+const ensureLeaflet=()=>Promise.all([library('https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css',true),library('https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js')]);
+
 function withinReference(code,scope,selected){
  const municipality=code.slice(0,4);
  if(scope==='all')return true;
@@ -57,7 +73,7 @@ async function renderMap(){
  $('mapLegend').replaceChildren();
  if(!reuse&&mapLayer){mapLayer.remove();mapLayer=null;mapGeometryKey=null;mapFeatures=null}
  try{
- const [stat,manifest]=await Promise.all([axis(a,year,sex),load('geo/manifest.json')]);
+ const [stat,manifest]=await Promise.all([axis(a,year,sex),load('geo/manifest.json'),ensureLeaflet()]);
  if(token!==mapSeq)return;
  const counties=scope==='all'?manifest[version].counties:[scope==='local'?selected:selected.slice(0,2)];
  const features=reuse?mapFeatures:[];
@@ -427,9 +443,11 @@ async function render(){
  $('status').textContent=points.length.toLocaleString('sv-SE')+' områden med båda värdena · '+groups[1].length+' framhävda · '+year+(points.length?'':' · Inga gemensamma värden');$('export').disabled=!points.length;page=0;renderTable();analysisAxes={x,y};await renderDistributions();if(token===seq)await renderExtra();if(token===seq)await renderCorrelation();if(token===seq&&quartilePage){await renderQuartilePage();if(token===seq)await renderDeepCharts();}
  }catch(e){if(token!==seq)return;scatterUpdating=false;$('axisLock').disabled=true;unlockAxes();$('status').textContent=e.message;points=[];analysisAxes=null;extraSeq++;corrSeq++;Plotly.purge('corrPlot');Plotly.purge('boxPlot');if(dedicated)Plotly.purge('agePlot');Plotly.purge('histPlot');Plotly.purge('rankPlot');renderTable();$('regStats').textContent='';Plotly.purge('plot')}
 }
-if($('export'))$('export').onclick=()=>{const url=URL.createObjectURL(new Blob(['\ufeff',Papa.unparse(points)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='deso-'+$('year').value+'.csv';a.click();URL.revokeObjectURL(url)};
+if($('export'))$('export').onclick=async()=>{try{await ensurePapa();const url=URL.createObjectURL(new Blob(['\ufeff',Papa.unparse(points)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='deso-'+$('year').value+'.csv';a.click();URL.revokeObjectURL(url)}catch(e){$('status').textContent=e.message}};
 (async()=>{try{
+ const plotLibrary=standalone==='map'?Promise.resolve():ensurePlotly();
  [income,standard,quartiles,names['2018'],names['2025'],referenceGroups]=await Promise.all(['manifest.json','standard-manifest.json','quartiles-manifest.json','names-2018.json','names-2025.json','reference-groups.json'].map(p=>load('data/'+p)));
+ await plotLibrary;
  opts('year',income.years.filter(y=>standard.years.includes(y)&&quartiles.years.includes(y)).reverse());opts('sex',income.sexes,'totalt');const mun=new Map();for(const lookup of Object.values(names))for(const [code,entry] of Object.entries(lookup)){const id=code.slice(0,4);mun.set(id,entry[1])}
  municipalities=[...mun].map(([value,name])=>({value,name,label:name+' ('+value+')'})).sort((a,b)=>a.name.localeCompare(b.name,'sv'));
  opts('focus',municipalities,'2580');closeMunicipality();
