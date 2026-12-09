@@ -68,6 +68,14 @@ with sync_playwright() as p:
             page.locator("#xs").select_option("quartiles")
             expect(page.locator("#mapRun")).to_be_enabled(timeout=90000)
             expect(page.locator("#mapTitle")).to_contain_text("Medianvärde")
+        assert not any("papaparse" in u for u in requests),requests
+        if filename=="kartor.html":
+            assert not any("plotly" in u for u in requests),requests
+            assert page.evaluate("()=>typeof Plotly")== "undefined"
+        else:
+            assert not any("leaflet" in u for u in requests),requests
+            assert page.evaluate("()=>typeof L")== "undefined"
+        print("Targeted libraries verified",filename,flush=True)
         assert not errors,errors
         print("Automatic standalone view passed",filename,flush=True)
         page.close()

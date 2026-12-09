@@ -11,7 +11,8 @@ with sync_playwright() as p:
         context=browser.new_context(viewport={"width":1440,"height":1000},accept_downloads=True)
         page=context.new_page()
         page.set_default_timeout(60000)
-        errors=[];failed=[]
+        errors=[];failed=[];requests=[]
+        page.on("request",lambda r:requests.append(r.url))
         page.on("pageerror",lambda e: errors.append(str(e)))
         page.on("response",lambda r: failed.append(f"{r.status} {r.url}") if r.status>=400 else None)
         start=time.monotonic()
@@ -36,6 +37,7 @@ with sync_playwright() as p:
                 plot(id)
             if filename.startswith("ekonomisk"):
                 plot("agePlot")
+            assert not any("leaflet" in u or "papaparse" in u for u in requests),requests
             for chart in ("plot","rankPlot"):
                 result=page.evaluate("""(id)=>{
                     const gd=document.getElementById(id);
@@ -63,11 +65,14 @@ with sync_playwright() as p:
             with page.expect_download() as download:
                 page.locator("#export").click()
             assert download.value.suggested_filename.endswith(".csv")
+            assert any("papaparse" in u for u in requests),requests
+            assert not any("leaflet" in u for u in requests),requests
             select("rankOrder","asc")
             page.wait_for_function("()=>document.getElementById('rankPlot').layout.xaxis.title.text.includes('lägst')")
             page.locator('details.legacy-analysis').filter(has=page.locator("#mapRun")).evaluate("(el)=>el.open=true")
             page.locator("#mapRun").click()
             map_ready("2025",48)
+            assert any("leaflet" in u for u in requests),requests
             page.locator("#mapPlot").screenshot(path=str(OUT/(filename+".map.png")))
             select("year","2023")
             ready()
