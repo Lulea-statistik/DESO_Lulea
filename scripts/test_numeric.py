@@ -116,6 +116,27 @@ with sync_playwright() as p:
                 close(med,q(v,.5));assert d[0]==len(v)
         results[-1]["quartile_mixed_pairs"]=count
         print("TAB6684 mixed-axis check",filename,count,flush=True)
+        refs=read("reference-groups.json")
+        for scope in ("fa","skr"):
+            members={k for k,v in refs[scope].items() if v["id"]==refs[scope]["2580"]["id"]}
+            if scope=="fa":assert members=={"2514","2560","2580","2581","2582"}
+            else:assert len(members)==23
+            page.locator("#comparison").select_option(scope)
+            expected_a={k:v for k,v in a.items() if k[:4] in members}
+            expected_b={k:v for k,v in column(qr,3).items() if k[:4] in members}
+            expected_count=len(expected_a.keys()&expected_b.keys())
+            expect(page.locator("#axisLock")).to_be_enabled()
+            expect(page.locator("#referenceInfo")).to_contain_text(str(len(members))+" kommuner")
+            assert check_scatter(plot(page,"plot"),expected_a,expected_b)==expected_count
+            page.wait_for_function("(label)=>document.getElementById('corrInfo').textContent.includes(label)",arg="FA25:" if scope=="fa" else "SKR 2023:",timeout=90000)
+            matrix=plot(page,"corrPlot")[0]
+            filtered=[{k:v for k,v in col.items() if k[:4] in members} for col in cols]
+            for i,x in enumerate(filtered):
+                for j,y in enumerate(filtered):
+                    count,r=corr(x,y)
+                    assert matrix["customdata"][i][j]==count
+                    close(matrix["z"][i][j],r)
+            print("Reference group passed",filename,scope,len(members),expected_count,flush=True)
         page.close()
     browser.close()
 (OUT/"numeric-report.json").write_text(json.dumps(results,ensure_ascii=False,indent=2))
