@@ -79,6 +79,13 @@ with sync_playwright() as p:
         expected={k:v[a]/v[b] for k,v in local.items() if v[a] is not None and v[b] is not None and v[b]>0}
         assert set(t["y"])==set(expected)
         for k,r in zip(t["y"],t["x"]):close(r,expected[k])
+    quadrant=page.evaluate("()=>document.getElementById('quadrantPlot').data")
+    actual={}
+    for trace in quadrant:
+        for meta,x,y in zip(trace["customdata"],trace["x"],trace["y"]):
+            assert meta[2] not in actual
+            actual[meta[2]]=(x,y)
+    assert actual=={k:(v[0],v[3]) for k,v in rows.items() if v[0] is not None and v[3] is not None}
     page.locator("#deepTimeRun").click()
     expect(page.locator("#deepTimeInfo")).to_contain_text("14 år",timeout=120000)
     traces=page.evaluate("()=>document.getElementById('dissimilarityPlot').data")
@@ -92,6 +99,20 @@ with sync_playwright() as p:
             else:assert value is None
             checked.add(str(year))
     assert checked==set(m["years"])
+    weighted=page.evaluate("()=>document.getElementById('weightedTimePlot').data")
+    checked_pairs=set()
+    for trace in weighted:
+        if not trace["name"].startswith("Kvartil "):continue
+        i=int(trace["name"].split()[-1])-1
+        for year,value in zip(trace["x"],trace["y"]):
+            yr=json.loads((root/f"quartiles-{year}.json").read_text())
+            valid=[v for k,v in yr.items() if k.startswith("2582") and all(x is not None for x in v[:4]) and v[6] is not None and v[6]>0]
+            denominator=sum(v[6] for v in valid)
+            if denominator:close(value,sum(v[i]*v[6] for v in valid)/denominator)
+            else:assert value is None
+            checked_pairs.add((str(year),i))
+    assert checked_pairs=={(y,i) for y in m["years"] for i in range(4)}
+    print("Final deep checks: all quadrant points and 56 weighted annual values passed",flush=True)
     assert not errors,errors
     page.screenshot(path="browser-results/quartile-page.png")
     browser.close()
