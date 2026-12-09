@@ -1,0 +1,22 @@
+name: Audit FA25 and SKR 2023
+on:
+  pull_request:
+    paths:
+      - scripts/audit_reference_groups.py
+      - .github/workflows/audit-reference-groups.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install openpyxl==3.1.5
+      - run: |
+          curl -fL --retry 2 -o fa.xlsx 'https://www.scb.se/contentassets/c4b8142033a9440ca53725ca32321a74/fa-regioner-2025-ar-indelning.xlsx'
+          curl -fL --retry 2 -o skr.xlsx 'https://www.scb.se/contentassets/c4b8142033a9440ca53725ca32321a74/kommungruppsindelning-2023.xlsx'
+          python -u scripts/audit_reference_groups.py fa.xlsx skr.xlsx
