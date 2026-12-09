@@ -175,6 +175,15 @@ jobs:
           python -u scripts/test_final_quality.py
           python -u scripts/test_quartile_page.py
           python -u scripts/test_standalone_views.py
+      - name: Measure browser performance (diagnostic)
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        timeout-minutes: 18
+        run: |
+          python -m http.server 8765 --directory site > /tmp/deso-perf-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          python -u scripts/test_performance.py
       - name: Remove uncompressed geometry after reference tests
         run: |
           python -u scripts/compress_geodata.py site --prune
