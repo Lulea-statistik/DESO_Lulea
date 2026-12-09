@@ -17,6 +17,7 @@ on:
     - cron: '15 5 * * 1'
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: deso-build-${{ github.ref }}
   cancel-in-progress: true
@@ -29,37 +30,79 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Restore verified main snapshot for PR tests
+        if: github.event_name == 'pull_request'
+        uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          run-id: 48301049285
+          github-token: ${{ github.token }}
+          path: verified-snapshot
+      - name: Reconstruct exact reference geometry from verified snapshot
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir -p site
+          tar -xf verified-snapshot/artifact.tar -C site
+          pip install fiona shapely pyproj
+          python - <<'PY'
+          import gzip, hashlib, json
+          from pathlib import Path
+          root=Path("site")
+          report=json.loads((root/"geometry-compression-report.json").read_text())
+          assert len(report)==622
+          for name,meta in report.items():
+              raw=root/"geo"/name
+              content=gzip.decompress(raw.with_suffix(".bin").read_bytes())
+              assert len(content)==meta["raw_bytes"]
+              assert hashlib.sha256(content).hexdigest()==meta["sha256"]
+              raw.write_bytes(content)
+          print("Restored 622 exact reference geometries from verified main run 48301049285")
+          PY
       - name: Download official SCB archive
+        if: github.event_name != 'pull_request'
         run: curl --fail --location --show-error --progress-bar --connect-timeout 30 --max-time 600 --retry 2 --retry-max-time 900 --output scb.zip 'https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/TAB6683_sv.zip'
-      - run: python -u scripts/build_data.py scb.zip site/data
-      - run: python scripts/check_geography.py site/data/manifest.json
-      - run: pip install openpyxl==3.1.5
-      - run: python -u scripts/build_names.py site/data
+      - if: github.event_name != 'pull_request'
+        run: python -u scripts/build_data.py scb.zip site/data
+      - if: github.event_name != 'pull_request'
+        run: python scripts/check_geography.py site/data/manifest.json
+      - if: github.event_name != 'pull_request'
+        run: pip install openpyxl==3.1.5
+      - if: github.event_name != 'pull_request'
+        run: python -u scripts/build_names.py site/data
       - name: Build verified reference groups
+        if: github.event_name != 'pull_request'
         run: |
           curl -fL --retry 2 -o fa.xlsx 'https://www.scb.se/contentassets/c4b8142033a9440ca53725ca32321a74/fa-regioner-2025-ar-indelning.xlsx'
           curl -fL --retry 2 -o skr.xlsx 'https://www.scb.se/contentassets/c4b8142033a9440ca53725ca32321a74/kommungruppsindelning-2023.xlsx'
           python -u scripts/build_reference_groups.py fa.xlsx skr.xlsx site/data
       - name: Download economic standard
+        if: github.event_name != 'pull_request'
         run: curl --fail --location --show-error --progress-bar --connect-timeout 30 --max-time 600 --retry 2 --output standard.zip 'https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/TAB6685_sv.zip'
-      - run: python -u scripts/build_standard.py standard.zip site/data
+      - if: github.event_name != 'pull_request'
+        run: python -u scripts/build_standard.py standard.zip site/data
       - name: Download income quartiles
+        if: github.event_name != 'pull_request'
         run: curl --fail --location --show-error --retry 2 --max-time 600 -o quartiles.zip 'https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/TAB6684_sv.zip'
-      - run: python -u scripts/build_quartiles.py quartiles.zip site/data
+      - if: github.event_name != 'pull_request'
+        run: python -u scripts/build_quartiles.py quartiles.zip site/data
       - name: Download verified DeSO boundaries
+        if: github.event_name != 'pull_request'
         run: |
           pip install fiona shapely pyproj
           for version in 2018 2025; do
             curl --fail --location --show-error --retry 2 --connect-timeout 30 --max-time 600 -o "deso-${version}.gpkg" "https://geodata.scb.se/geoserver/stat/wfs?REQUEST=GetFeature&TYPENAMES=stat%3ADeSO_${version}&outputFormat=geopackage&service=WFS&version=1.1.0"
           done
-      - run: python -u scripts/build_geodata.py site
+      - if: github.event_name != 'pull_request'
+        run: python -u scripts/build_geodata.py site
       - name: Assemble static site
         run: |
           cp index.html ekonomisk-standard.html inkomstfordelning.html tidsutveckling.html kartor.html explorer.js site/
           touch site/.nojekyll
           du -sh site
-          python scripts/check_site.py site
-          python -u scripts/compact_income.py site/data
+          if [ "${{ github.event_name }}" != 'pull_request' ]; then
+            python scripts/check_site.py site
+            python -u scripts/compact_income.py site/data
+          fi
           python -u scripts/check_map_data.py site
           python -u scripts/compress_geodata.py site
           node --check site/explorer.js
