@@ -33,6 +33,11 @@ jobs:
       - run: python scripts/check_geography.py site/data/manifest.json
       - run: pip install openpyxl==3.1.5
       - run: python -u scripts/build_names.py site/data
+      - name: Build verified reference groups
+        run: |
+          curl -fL --retry 2 -o fa.xlsx 'https://www.scb.se/contentassets/c4b8142033a9440ca53725ca32321a74/fa-regioner-2025-ar-indelning.xlsx'
+          curl -fL --retry 2 -o skr.xlsx 'https://www.scb.se/contentassets/c4b8142033a9440ca53725ca32321a74/kommungruppsindelning-2023.xlsx'
+          python -u scripts/build_reference_groups.py fa.xlsx skr.xlsx site/data
       - name: Download economic standard
         run: curl --fail --location --show-error --progress-bar --connect-timeout 30 --max-time 600 --retry 2 --output standard.zip 'https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/TAB6685_sv.zip'
       - run: python -u scripts/build_standard.py standard.zip site/data
