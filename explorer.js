@@ -316,8 +316,32 @@ async function axis(a,year,sex){
  const idx=incomeIndex(c,m);for(const [code,row] of Object.entries(rows)){if(Number.isFinite(row[idx]))values.set(code,row[idx])}
  return {values,title:c+' · '+m+' · '+sex,source:'TAB6683',group:sex}
 }
+let lockedRanges=null,renderedAxisKey=null,scatterUpdating=false;
+function axisKey(){
+ return JSON.stringify(['xs','xa','xc','xm','ys','ya','yc','ym','sex'].map(id=>$(id).value));
+}
+function currentRanges(){
+ const layout=$('plot')._fullLayout;
+ const x=layout?.xaxis?.range,y=layout?.yaxis?.range;
+ return x?.length===2&&y?.length===2&&[...x,...y].every(Number.isFinite)?{x:[...x],y:[...y]}:null;
+}
+function unlockAxes(message='Spridningsdiagrammets X- och Y-skala.'){
+ lockedRanges=null;$('axisLock').checked=false;$('axisLockInfo').textContent=message;
+}
+$('axisLock').onchange=()=>{
+ if($('axisLock').checked){
+  lockedRanges=currentRanges();
+  if(!lockedRanges){unlockAxes();return}
+  $('axisLockInfo').textContent='Låst till nuvarande skala. Värden utanför intervallet kan döljas.';
+  Plotly.relayout('plot',{'xaxis.range':lockedRanges.x,'yaxis.range':lockedRanges.y,'xaxis.autorange':false,'yaxis.autorange':false});
+ }else{
+  unlockAxes();Plotly.relayout('plot',{'xaxis.autorange':true,'yaxis.autorange':true});
+ }
+};
 async function render(){
  const token=++seq,year=$('year').value,sex=$('sex').value;
+ const key=axisKey();if(renderedAxisKey!==null&&key!==renderedAxisKey)unlockAxes('Axellåset återställt eftersom variabelvalet ändrades.');
+ scatterUpdating=true;$('axisLock').disabled=true;
  invalidateTime();invalidateMap();if(quartilePage){deepSeq++;$('deepTimeRun').disabled=true;$('deepTimeInfo').textContent='Beräkna historik för vald kommun.';Plotly.purge('weightedTimePlot');Plotly.purge('dissimilarityPlot');}corrSeq++;extraSeq++;analysisAxes=null;
  $('export').disabled=true;$('status').textContent='Läser statistik…';
  try{
@@ -337,11 +361,14 @@ async function render(){
  $('regStats').textContent=describe('Jämförelseunderlag',fit,points.length)+' | '+describe(municipality,localFit,groups[1].length);
  if($('regression').checked&&fit){traces.push({type:'scatter',mode:'lines',name:'Regression – jämförelseunderlag',x:[fit.lo,fit.hi],y:[fit.intercept+fit.slope*fit.lo,fit.intercept+fit.slope*fit.hi],line:{color:'#b91c1c',dash:'dash',width:2},hoverinfo:'skip'})}
  if($('regression').checked&&localFit&&comparison!=='local'){traces.push({type:'scatter',mode:'lines',name:'Regression – '+municipality,x:[localFit.lo,localFit.hi],y:[localFit.intercept+localFit.slope*localFit.lo,localFit.intercept+localFit.slope*localFit.hi],line:{color:'#2563eb',width:2},hoverinfo:'skip'})}
- await Plotly.react('plot',traces,{margin:{l:110,r:25,t:20,b:110},xaxis:{title:x.title,automargin:true},yaxis:{title:y.title,automargin:true},legend:{orientation:'h'},hovermode:'closest'},{responsive:true,displaylogo:false});
+ await Plotly.react('plot',traces,{margin:{l:110,r:25,t:20,b:110},xaxis:{title:x.title,automargin:true,...(lockedRanges?{range:lockedRanges.x,autorange:false}:{autorange:true})},yaxis:{title:y.title,automargin:true,...(lockedRanges?{range:lockedRanges.y,autorange:false}:{autorange:true})},legend:{orientation:'h'},hovermode:'closest'},{responsive:true,displaylogo:false});
  if(token!==seq)return;
+ renderedAxisKey=key;scatterUpdating=false;$('axisLock').disabled=!currentRanges();
+ const gd=$('plot');if(gd._axisLockRelayout)gd.removeListener('plotly_relayout',gd._axisLockRelayout);
+ gd._axisLockRelayout=()=>{if(scatterUpdating||!lockedRanges||!$('axisLock').checked)return;const r=currentRanges();if(r&&JSON.stringify(r)!==JSON.stringify(lockedRanges))Plotly.relayout(gd,{'xaxis.range':lockedRanges.x,'yaxis.range':lockedRanges.y,'xaxis.autorange':false,'yaxis.autorange':false});};gd.on('plotly_relayout',gd._axisLockRelayout);
  scatterHover.bind();
  $('status').textContent=points.length.toLocaleString('sv-SE')+' områden med båda värdena · '+groups[1].length+' framhävda · '+year+(points.length?'':' · Inga gemensamma värden');$('export').disabled=!points.length;page=0;renderTable();analysisAxes={x,y};await renderDistributions();if(token===seq)await renderExtra();if(token===seq)await renderCorrelation();if(token===seq&&quartilePage){await renderQuartilePage();if(token===seq)await renderDeepCharts();}
- }catch(e){if(token!==seq)return;$('status').textContent=e.message;points=[];analysisAxes=null;extraSeq++;corrSeq++;Plotly.purge('corrPlot');Plotly.purge('boxPlot');if(dedicated)Plotly.purge('agePlot');Plotly.purge('histPlot');Plotly.purge('rankPlot');renderTable();$('regStats').textContent='';Plotly.purge('plot')}
+ }catch(e){if(token!==seq)return;scatterUpdating=false;$('axisLock').disabled=true;unlockAxes();$('status').textContent=e.message;points=[];analysisAxes=null;extraSeq++;corrSeq++;Plotly.purge('corrPlot');Plotly.purge('boxPlot');if(dedicated)Plotly.purge('agePlot');Plotly.purge('histPlot');Plotly.purge('rankPlot');renderTable();$('regStats').textContent='';Plotly.purge('plot')}
 }
 $('export').onclick=()=>{const url=URL.createObjectURL(new Blob(['\ufeff',Papa.unparse(points)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='deso-'+$('year').value+'.csv';a.click();URL.revokeObjectURL(url)};
 (async()=>{try{

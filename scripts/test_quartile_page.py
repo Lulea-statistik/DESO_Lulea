@@ -25,6 +25,31 @@ with sync_playwright() as p:
             assert t["x"]==[complete[k][i] for k in codes]
         return len(codes)
     n=check("2024","2580",0);assert n==48
+    expect(page.locator("#axisLock")).not_to_be_checked()
+    expect(page.locator("#axisLock")).to_be_enabled()
+    assert page.locator(".filters fieldset").count()==4
+    def ranges():
+        return page.evaluate("()=>[document.getElementById('plot')._fullLayout.xaxis.range,document.getElementById('plot')._fullLayout.yaxis.range]")
+    before=ranges()
+    page.locator("#axisLock").check()
+    page.locator("#year").select_option("2023")
+    expect(page.locator("#status")).to_contain_text("2023",timeout=90000)
+    expect(page.locator("#axisLock")).to_be_enabled()
+    assert ranges()==before
+    expect(page.locator("#axisLock")).to_be_checked()
+    page.locator("#year").select_option("2024")
+    expect(page.locator("#status")).to_contain_text("2024",timeout=90000)
+    expect(page.locator("#axisLock")).to_be_enabled()
+    assert ranges()==before
+    page.locator("#axisLock").uncheck()
+    page.wait_for_function("()=>document.getElementById('plot')._fullLayout.xaxis.autorange===true")
+    page.locator("#axisLock").check()
+    page.locator("#xc").select_option(m["measures"][0])
+    expect(page.locator("#axisLock")).not_to_be_checked()
+    expect(page.locator("#axisLock")).to_be_enabled()
+    page.locator("#xc").select_option(m["measures"][4])
+    expect(page.locator("#axisLock")).to_be_enabled()
+    print("Axis lock: default off, exact ranges across years, unlock and variable reset passed",flush=True)
     page.locator("#quartileOrder").select_option("3")
     check("2024","2580",3)
     page.locator("#year").select_option("2023")
