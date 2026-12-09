@@ -77,12 +77,22 @@ async function renderMap(){
  if(token!==mapSeq)return;
  const counties=scope==='all'?manifest[version].counties:[scope==='local'?selected:selected.slice(0,2)];
  const features=reuse?mapFeatures:[];
- if(!reuse)for(const county of counties){
- if(token!==mapSeq)return;
- $('mapInfo').textContent='Läser område '+county+' ('+(counties.indexOf(county)+1)+'/'+counties.length+')…';
+ if(!reuse){
+ // Fetch up to six county packages concurrently; preserve manifest order and exact geometry.
+ const ordered=Array(counties.length);let next=0,completed=0;
+ const workers=Array.from({length:Math.min(6,counties.length)},async()=>{
+ while(next<counties.length){
+ if(token!==mapSeq||controller.signal.aborted)return;
+ const i=next++,county=counties[i];
  const data=await loadCounty(version,county,controller.signal);
- if(token!==mapSeq)return;
- for(const f of data.features)if(scope!=='local'||f.properties.desokod.startsWith(selected))features.push(f);
+ if(token!==mapSeq||controller.signal.aborted)return;
+ ordered[i]=data.features;
+ $('mapInfo').textContent='Läser geometrier ('+(++completed)+'/'+counties.length+')…';
+ }
+ });
+ await Promise.all(workers);
+ if(token!==mapSeq||controller.signal.aborted)return;
+ for(const group of ordered)for(const f of group)if(scope!=='local'||f.properties.desokod.startsWith(selected))features.push(f);
  }
  if(!features.length)throw Error('Inga geometrier för valt kartområde.');
  const valid=features.map(f=>stat.values.get(f.properties.desokod)).filter(Number.isFinite);
@@ -120,7 +130,7 @@ async function renderMap(){
  addLegend('#b7bdc5','Saknat värde');
  $('mapTitle').textContent='Geografisk fördelning – '+stat.title+' ('+year+')';
  $('mapInfo').textContent=features.length.toLocaleString('sv-SE')+' DeSO · '+valid.length.toLocaleString('sv-SE')+' med giltigt värde · DeSO '+version;
- }catch(e){if(token===mapSeq){if(mapLayer&&mapInstance.hasLayer(mapLayer))mapLayer.remove();$('mapInfo').textContent=e.message}}
+ }catch(e){controller.abort();if(token===mapSeq){if(mapLayer&&mapInstance.hasLayer(mapLayer))mapLayer.remove();$('mapInfo').textContent=e.message}}
  finally{if(token===mapSeq)$('mapRun').disabled=false}
 }
 

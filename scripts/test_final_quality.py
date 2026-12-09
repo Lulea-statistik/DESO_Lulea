@@ -53,12 +53,18 @@ def check_map(page,values,scope,year,selected):
             if scope!="local" or code.startswith(selected):expected.add(code)
     page.locator('details.legacy-analysis').filter(has=page.locator("#mapRun")).evaluate("(el)=>el.open=true")
     page.locator("#mapScope").select_option(scope)
+    if scope=="all":
+        page.evaluate("""()=>{window.geoActive=0;window.geoPeak=0;const original=loadCounty;window.originalLoadCounty=original;loadCounty=async(...args)=>{window.geoActive++;window.geoPeak=Math.max(window.geoPeak,window.geoActive);try{return await original(...args)}finally{window.geoActive--}}}""")
     start=time.monotonic()
     page.locator('details.legacy-analysis').filter(has=page.locator("#mapRun")).evaluate("(el)=>el.open=true")
     page.locator("#mapRun").click()
     expect(page.locator("#mapInfo")).to_contain_text("DeSO "+version,timeout=180000)
     actual=page.evaluate("""()=>mapLayer.getLayers().map(l=>({code:l.feature.properties.desokod,color:l.options.fillColor,tooltip:l.getTooltip().getContent().textContent}))""")
     elapsed=time.monotonic()-start
+    if scope=="all":
+        peak=page.evaluate("()=>{loadCounty=window.originalLoadCounty;return window.geoPeak}")
+        assert 2<=peak<=6,peak
+        print("National map concurrent county workers",peak,flush=True)
     assert len(actual)==len(expected)
     assert {a["code"] for a in actual}==expected
     valid=[values[k] for k in expected if k in values]
