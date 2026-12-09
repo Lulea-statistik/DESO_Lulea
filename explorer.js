@@ -125,6 +125,26 @@ async function renderMap(){
 }
 
 let timeSeq=0,timeAbort=null;
+// Compact column cache, bounded to three complete 14-year series.
+const timeColumns=new Map();
+async function timeColumn(path,idx,signal){
+ const key=path+'#'+idx;
+ if(signal.aborted)throw new DOMException('Avbruten','AbortError');
+ if(timeColumns.has(key)){const hit=timeColumns.get(key);timeColumns.delete(key);timeColumns.set(key,hit);return hit}
+ let rows;
+ if(cache.has(path))rows=await cache.get(path);
+ else{
+ const response=await fetch(path,{signal});
+ if(!response.ok)throw Error('Data saknas: '+path);
+ rows=await response.json();
+ }
+ if(signal.aborted)throw new DOMException('Avbruten','AbortError');
+ const values=[];
+ for(const [code,row] of Object.entries(rows)){const v=row[idx];if(Number.isFinite(v))values.push([code,v])}
+ timeColumns.set(key,values);
+ while(timeColumns.size>42)timeColumns.delete(timeColumns.keys().next().value);
+ return values;
+}
 function invalidateTime(){
  timeSeq++;timeAbort?.abort();$('timeRun').disabled=!ready;$('timeInfo').textContent='Beräkna tidsserien för aktuella filter.';Plotly.purge('timePlot');
 }
@@ -143,19 +163,22 @@ async function renderTime(){
  const results=[[],[]];
  $('timeRun').disabled=true;$('timeTitle').textContent='Tidsutveckling – '+title;
  try{
- for(const year of years){
+ // Bounded parallel downloads; retain only the selected column for each year.
+ const idx=src==='quartiles'?quartiles.measures.indexOf(c):src==='standard'?standard.ages.indexOf(age)*3+standard.measures.indexOf(c):incomeIndex(c,m);
+ let completed=0;
+ const jobs=years.map(year=>({year,path:src==='quartiles'?'data/quartiles-'+year+'.json':src==='standard'?'data/standard-'+year+'.json':'data/'+encodeURIComponent(year+'-'+sex)+'.json'}));
+ for(let offset=0;offset<jobs.length;offset+=4){
  if(token!==timeSeq)return;
- $('timeInfo').textContent='Läser '+year+'…';
- const path=src==='quartiles'?'data/quartiles-'+year+'.json':src==='standard'?'data/standard-'+year+'.json':'data/'+encodeURIComponent(year+'-'+sex)+'.json';
- // Read sequentially; do not retain all fourteen large CSV partitions.
- const res=await fetch(path,{signal:controller.signal});if(!res.ok)throw Error('Data saknas: '+path);
+ const batch=await Promise.all(jobs.slice(offset,offset+4).map(async({year,path})=>{
+ const data=await timeColumn(path,idx,controller.signal);
  const groups=[[],[]];
- const add=(code,v)=>{if(!Number.isFinite(v))return;if(!withinReference(code,comparison,selected))return;groups[Number(code.startsWith(selected))].push(v)};
- if(src==='quartiles'){const data=await res.json(),idx=quartiles.measures.indexOf(c);for(const [code,row] of Object.entries(data))add(code,row[idx])}
- else if(src==='standard'){const data=await res.json(),idx=standard.ages.indexOf(age)*3+standard.measures.indexOf(c);for(const [code,row] of Object.entries(data))add(code,row[idx])}
- else{const data=await res.json(),idx=incomeIndex(c,m);for(const [code,row] of Object.entries(data))add(code,row[idx])}
+ for(const [code,v] of data){if(withinReference(code,comparison,selected))groups[Number(code.startsWith(selected))].push(v)}
+ const summary=groups.map(group=>{const v=group.sort((a,b)=>a-b);return {year:Number(year),n:v.length,q1:quantileSorted(v,.25),median:quantileSorted(v,.5),q3:quantileSorted(v,.75)}});
+ if(token===timeSeq)$('timeInfo').textContent='Läser årsdata ('+(++completed)+'/'+years.length+')…';
+ return summary;
+ }));
  if(token!==timeSeq)return;
- for(let g=0;g<2;g++){const v=groups[g].sort((a,b)=>a-b);results[g].push({year:Number(year),n:v.length,q1:quantileSorted(v,.25),median:quantileSorted(v,.5),q3:quantileSorted(v,.75)})}
+ for(const summary of batch)for(let g=0;g<2;g++)results[g].push(summary[g]);
  }
  const traces=[];
  for(let g=0;g<2;g++){
