@@ -51,8 +51,10 @@ def check_map(page,values,scope,year,selected):
         for f in json.loads(path.read_text())["features"]:
             code=f["properties"]["desokod"]
             if scope!="local" or code.startswith(selected):expected.add(code)
+    page.locator('details.legacy-analysis').filter(has=page.locator("#mapRun")).evaluate("(el)=>el.open=true")
     page.locator("#mapScope").select_option(scope)
     start=time.monotonic()
+    page.locator('details.legacy-analysis').filter(has=page.locator("#mapRun")).evaluate("(el)=>el.open=true")
     page.locator("#mapRun").click()
     expect(page.locator("#mapInfo")).to_contain_text("DeSO "+version,timeout=180000)
     actual=page.evaluate("""()=>mapLayer.getLayers().map(l=>({code:l.feature.properties.desokod,color:l.options.fillColor,tooltip:l.getTooltip().getContent().textContent}))""")
