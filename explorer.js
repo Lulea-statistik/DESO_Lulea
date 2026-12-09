@@ -33,8 +33,9 @@ const geoCache=new Map();
 async function loadCounty(version,county,signal){
  const key=version+'-'+county;
  if(geoCache.has(key)){const hit=geoCache.get(key);geoCache.delete(key);geoCache.set(key,hit);return hit}
- const response=await fetch('geo/'+(county.length===4?'municipal/':'')+'deso-'+key+'.json',{signal});if(!response.ok)throw Error('Geografiska data saknas: '+county);
- const data=await response.json();if(signal.aborted)throw new DOMException('Avbruten','AbortError');
+ const response=await fetch('geo/'+(county.length===4?'municipal/':'')+'deso-'+key+'.bin',{signal});if(!response.ok)throw Error('Geografiska data saknas: '+county);
+ if(typeof DecompressionStream!=='function')throw Error('Kartorna kräver en modern webbläsare med gzip-stöd.');
+ const data=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();if(signal.aborted)throw new DOMException('Avbruten','AbortError');
  geoCache.set(key,data);while(geoCache.size>2)geoCache.delete(geoCache.keys().next().value);return data;
 }
 const mapColors=['#eff3ff','#bdd7e7','#6baed6','#3182bd','#08519c'];
