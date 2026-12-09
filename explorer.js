@@ -446,8 +446,9 @@ async function render(){
 if($('export'))$('export').onclick=async()=>{try{await ensurePapa();const url=URL.createObjectURL(new Blob(['\ufeff',Papa.unparse(points)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='deso-'+$('year').value+'.csv';a.click();URL.revokeObjectURL(url)}catch(e){$('status').textContent=e.message}};
 (async()=>{try{
  const plotLibrary=standalone==='map'?Promise.resolve():ensurePlotly();
- [income,standard,quartiles,names['2018'],names['2025'],referenceGroups]=await Promise.all(['manifest.json','standard-manifest.json','quartiles-manifest.json','names-2018.json','names-2025.json','reference-groups.json'].map(p=>load('data/'+p)));
- await plotLibrary;
+ // Await both concurrently and handle library failure without an unhandled rejection.
+ const [metadata]=await Promise.all([Promise.all(['manifest.json','standard-manifest.json','quartiles-manifest.json','names-2018.json','names-2025.json','reference-groups.json'].map(p=>load('data/'+p))),plotLibrary]);
+ [income,standard,quartiles,names['2018'],names['2025'],referenceGroups]=metadata;
  opts('year',income.years.filter(y=>standard.years.includes(y)&&quartiles.years.includes(y)).reverse());opts('sex',income.sexes,'totalt');const mun=new Map();for(const lookup of Object.values(names))for(const [code,entry] of Object.entries(lookup)){const id=code.slice(0,4);mun.set(id,entry[1])}
  municipalities=[...mun].map(([value,name])=>({value,name,label:name+' ('+value+')'})).sort((a,b)=>a.name.localeCompare(b.name,'sv'));
  opts('focus',municipalities,'2580');closeMunicipality();
