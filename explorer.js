@@ -28,7 +28,7 @@ function updateReferenceInfo(){
 
 const incomeIndex=(component,measure)=>income.components.indexOf(component)*income.measures.length+income.measures.indexOf(measure);
 let analysisAxes=null;
-let mapSeq=0, mapInstance=null, mapLayer=null, mapAbort=null;
+let mapSeq=0, mapInstance=null, mapLayer=null, mapAbort=null, mapGeometryKey=null, mapFeatures=null;
 const geoCache=new Map();
 async function loadCounty(version,county,signal){
  const key=version+'-'+county;
@@ -41,7 +41,7 @@ async function loadCounty(version,county,signal){
 const mapColors=['#eff3ff','#bdd7e7','#6baed6','#3182bd','#08519c'];
 function invalidateMap(){
  mapSeq++;mapAbort?.abort();
- if(mapLayer){mapLayer.remove();mapLayer=null}
+ if(mapLayer&&mapInstance.hasLayer(mapLayer))mapLayer.remove();
  $('mapRun').disabled=!ready;
  $('mapInfo').textContent='Visa karta för aktuella filter.';
  $('mapLegend').replaceChildren();
@@ -49,16 +49,19 @@ function invalidateMap(){
 async function renderMap(){
  const token=++mapSeq,year=$('year').value,sex=$('sex').value,selected=$('focus').value,scope=$('mapScope').value,a=$('mapAxis').value;
  const version=Number(year)>=2024?'2025':'2018';
+ const geometryKey=version+'-'+scope+'-'+(scope==='all'?'all':scope==='county'?selected.slice(0,2):selected);
+ const reuse=mapLayer!==null&&mapGeometryKey===geometryKey&&mapFeatures!==null;
+ const wasVisible=reuse&&mapInstance.hasLayer(mapLayer);
  mapAbort?.abort();const controller=new AbortController();mapAbort=controller;
- $('mapRun').disabled=true;$('mapInfo').textContent='Läser statistik och geometrier…';
+ $('mapRun').disabled=true;$('mapInfo').textContent=reuse?'Uppdaterar statistik…':'Läser statistik och geometrier…';
  $('mapLegend').replaceChildren();
- if(mapLayer){mapLayer.remove();mapLayer=null}
+ if(!reuse&&mapLayer){mapLayer.remove();mapLayer=null;mapGeometryKey=null;mapFeatures=null}
  try{
  const [stat,manifest]=await Promise.all([axis(a,year,sex),load('geo/manifest.json')]);
  if(token!==mapSeq)return;
  const counties=scope==='all'?manifest[version].counties:[scope==='local'?selected:selected.slice(0,2)];
- const features=[];
- for(const county of counties){
+ const features=reuse?mapFeatures:[];
+ if(!reuse)for(const county of counties){
  if(token!==mapSeq)return;
  $('mapInfo').textContent='Läser område '+county+' ('+(counties.indexOf(county)+1)+'/'+counties.length+')…';
  const data=await loadCounty(version,county,controller.signal);
@@ -73,23 +76,35 @@ async function renderMap(){
  const lookup=names[version];
  if(!mapInstance){mapInstance=L.map('mapPlot',{preferCanvas:true,attributionControl:true});mapInstance.attributionControl.addAttribution('Geodata: SCB');mapInstance.setView([65.6,22.1],9)}
  if(token!==mapSeq)return;
- mapLayer=L.geoJSON({type:'FeatureCollection',features},{
- style:f=>({color:'#536578',weight:.55,opacity:.8,fillColor:color(stat.values.get(f.properties.desokod)),fillOpacity:.85}),
- onEachFeature:(f,layer)=>{
+ const style=f=>({color:'#536578',weight:.55,opacity:.8,fillColor:color(stat.values.get(f.properties.desokod)),fillOpacity:.85});
+ const tooltip=(f)=>{
  const code=f.properties.desokod,v=stat.values.get(code),entry=lookup[code]||[];
  const tip=document.createElement('div');
  for(const line of [entry[0]||code, (entry[1]||code.slice(0,4))+' · '+code,stat.title+': '+(Number.isFinite(v)?fmt(v):'Saknat värde')]){const div=document.createElement('div');div.textContent=line;tip.append(div)}
- layer.bindTooltip(tip,{sticky:true});
+ return tip;
+ };
+ if(reuse){
+ mapLayer.options.style=style;
+ mapLayer.setStyle(style);
+ mapLayer.eachLayer(layer=>layer.setTooltipContent(tooltip(layer.feature)));
+ if(!wasVisible)mapLayer.addTo(mapInstance);
+ }else{
+ mapLayer=L.geoJSON({type:'FeatureCollection',features},{
+ style,
+ onEachFeature:(f,layer)=>{
+ layer.bindTooltip(tooltip(f),{sticky:true});
  layer.on({mouseover:()=>layer.setStyle({weight:2,color:'#17283c'}),mouseout:()=>mapLayer?.resetStyle(layer)});
  }}).addTo(mapInstance);
- mapInstance.invalidateSize();mapInstance.fitBounds(mapLayer.getBounds(),{padding:[15,15],maxZoom:12});
+ mapGeometryKey=geometryKey;mapFeatures=features;
+ }
+ mapInstance.invalidateSize();if(!reuse||!wasVisible)mapInstance.fitBounds(mapLayer.getBounds(),{padding:[15,15],maxZoom:12});
  const legend=$('mapLegend');
  const addLegend=(c,label)=>{const span=document.createElement('span');span.style.cssText='display:inline-flex;align-items:center;gap:6px;margin:6px 12px 6px 0';const sw=document.createElement('span');sw.style.cssText='display:inline-block;width:18px;height:12px;background:'+c;span.append(sw,document.createTextNode(label));legend.append(span)};
  if(valid.length){if(width===0)addLegend(mapColors[2],fmt(lo));else for(let i=0;i<5;i++)addLegend(mapColors[i],fmt(lo+i*width)+' – '+fmt(i===4?hi:lo+(i+1)*width))}
  addLegend('#b7bdc5','Saknat värde');
  $('mapTitle').textContent='Geografisk fördelning – '+stat.title+' ('+year+')';
  $('mapInfo').textContent=features.length.toLocaleString('sv-SE')+' DeSO · '+valid.length.toLocaleString('sv-SE')+' med giltigt värde · DeSO '+version;
- }catch(e){if(token===mapSeq)$('mapInfo').textContent=e.message}
+ }catch(e){if(token===mapSeq){if(mapLayer&&mapInstance.hasLayer(mapLayer))mapLayer.remove();$('mapInfo').textContent=e.message}}
  finally{if(token===mapSeq)$('mapRun').disabled=false}
 }
 
