@@ -37,9 +37,31 @@ with sync_playwright() as p:
             decoded=page.evaluate("()=>loadCounty('2025','2580',new AbortController().signal)")
             assert decoded==expected
             assert not any(u.endswith("/geo/deso-2025-25.bin") for u in requests),requests
+            page.evaluate("()=>{window.initialLayer=mapLayer;window.initialFeatures=mapLayer.getLayers().slice();mapInstance.setZoom(mapInstance.getZoom()+1,{animate:false});window.initialZoom=mapInstance.getZoom()}")
+            geo_requests=lambda:len([u for u in requests if "/geo/" in u and u.endswith(".bin")])
+            n=geo_requests()
+            page.locator("#xs").select_option("quartiles")
+            expect(page.locator("#mapRun")).to_be_enabled(timeout=90000)
+            expect(page.locator("#mapTitle")).to_contain_text("Medianvärde")
+            assert geo_requests()==n
+            assert page.evaluate("()=>mapLayer===window.initialLayer && mapLayer.getLayers().every((l,i)=>l===window.initialFeatures[i]) && mapInstance.getZoom()===window.initialZoom")
+            values=read("quartiles-2024.json")
+            actual=page.evaluate("()=>mapLayer.getLayers().map(l=>({code:l.feature.properties.desokod,tooltip:l.getTooltip().getContent().textContent,color:l.options.fillColor}))")
+            valid=[values[r["code"]][4] for r in actual if values.get(r["code"]) and values[r["code"]][4] is not None]
+            lo,hi=min(valid),max(valid)
+            colors=["#eff3ff","#bdd7e7","#6baed6","#3182bd","#08519c"]
+            for row in actual:
+                v=values.get(row["code"],[None]*7)[4]
+                expected_color="#b7bdc5" if v is None else colors[2] if hi==lo else colors[max(0,min(4,math.floor((v-lo)/((hi-lo)/5))))]
+                assert row["color"]==expected_color,(row,v)
+                assert "Medianvärde" in row["tooltip"],row
+            print("Map reuse: identical layers, no geometry requests, preserved zoom, verified colors and tooltips",flush=True)
+            page.locator("#xs").select_option("standard")
+            expect(page.locator("#mapRun")).to_be_enabled(timeout=90000)
             page.locator("#year").select_option("2023")
             expect(page.locator("#mapInfo")).to_contain_text("DeSO 2018",timeout=90000)
             assert page.evaluate("()=>mapLayer.getLayers().length")==46
+            assert page.evaluate("()=>mapLayer!==window.initialLayer")
             page.locator("#mapScope").select_option("county")
             expect(page.locator("#mapRun")).to_be_enabled(timeout=90000)
             assert page.evaluate("()=>mapLayer.getLayers().length")>46
