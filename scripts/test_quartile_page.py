@@ -25,6 +25,22 @@ with sync_playwright() as p:
             assert t["x"]==[complete[k][i] for k in codes]
         return len(codes)
     n=check("2024","2580",0);assert n==48
+    page.wait_for_function("()=>['distribution','extra','correlation','quartile','deep'].every(k=>chartStates.get(k)?.done)",timeout=90000)
+    page.evaluate("""()=>{window.chartCalls=[];const original=Plotly.react;Plotly.react=function(id,...args){window.chartCalls.push(typeof id==='string'?id:id.id);return original.call(this,id,...args)}}""")
+    page.locator("#regression").check()
+    page.wait_for_function("()=>document.getElementById('plot').data.some(t=>t.mode==='lines') && !scatterUpdating",timeout=90000)
+    page.wait_for_function("()=>['distribution','extra','correlation','quartile','deep'].every(k=>chartStates.get(k)?.done)",timeout=90000)
+    assert page.evaluate("()=>window.chartCalls")==["plot"]
+    page.evaluate("()=>window.chartCalls=[]")
+    page.locator("#xc").select_option(m["measures"][0])
+    page.wait_for_function("()=>!scatterUpdating && document.getElementById('plot').layout.xaxis.title.text.includes('Kvartil 1')",timeout=90000)
+    page.wait_for_function("()=>['distribution','extra','correlation','quartile','deep'].every(k=>chartStates.get(k)?.done)",timeout=90000)
+    calls=page.evaluate("()=>window.chartCalls")
+    assert "plot" in calls and not set(calls)&{"corrPlot","quartilePlot","nationalPlot","weightedPlot","quartileRatioPlot","incomeRatioPlot","quadrantPlot"},calls
+    page.locator("#xc").select_option(m["measures"][4])
+    page.wait_for_function("()=>!scatterUpdating && document.getElementById('plot').layout.xaxis.title.text.includes('Medianvärde')",timeout=90000)
+    page.wait_for_function("()=>['distribution','extra','correlation','quartile','deep'].every(k=>chartStates.get(k)?.done)",timeout=90000)
+    print("Filter dependencies: regression redraws scatter only; axis changes skip independent charts",flush=True)
     expect(page.locator("#axisLock")).not_to_be_checked()
     expect(page.locator("#axisLock")).to_be_enabled()
     assert page.locator(".filters fieldset").count()==4

@@ -13,7 +13,45 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Determine whether raw SCB audit is needed
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" != "pull_request" ]]; then
+            echo "full=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+          printf '%s\n' "$changed"
+          if grep -Eq '^scripts/(audit|build_data|check_geography|compact_income)\.py
+        with:
+          python-version: '3.12'
+      - name: Download SCB bulk archive
+        if: steps.scope.outputs.full == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --show-error --progress-bar --connect-timeout 30 --max-time 600 --retry 2 --retry-max-time 900 --speed-limit 1024 --speed-time 90 --output scb.zip 'https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/TAB6683_sv.zip'
+          ls -lh scb.zip
+          python -m zipfile -l scb.zip
+      - name: Audit CSV rows
+        if: steps.scope.outputs.full == 'true'
+        run: python -u scripts/audit.py scb.zip
+ <<< "$changed"; then
+            echo "full=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "full=false" >> "$GITHUB_OUTPUT"
+            echo "Raw SCB audit not required for this PR: no income-data processing scripts changed. The separate Build DeSO annual data workflow validates the verified snapshot and browser behavior." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/setup-python@v5
+        if: steps.scope.outputs.full == 'true'
         with:
           python-version: '3.12'
       - name: Download SCB bulk archive
