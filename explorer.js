@@ -248,11 +248,20 @@ async function renderDistributions(){
 
 let municipalities=[], page=0, sortKey='regso', sortDir=1, ready=false;
 const fmt=v=>Number.isFinite(v)?v.toLocaleString('sv-SE',{maximumFractionDigits:2}):'–';
-function municipalityOptions(){
- const selected=$('focus').value||'2580', q=$('focusSearch').value.toLocaleLowerCase('sv-SE');
- const choices=municipalities.filter(v=>v.label.toLocaleLowerCase('sv-SE').includes(q)||v.value===selected);
- opts('focus',choices,selected);
+function closeMunicipality(){
+ $('focusList').hidden=true;$('focusSearch').setAttribute('aria-expanded','false');
+ $('focusSearch').value=municipalities.find(m=>m.value===$('focus').value)?.label||'';
 }
+function municipalityOptions(all=false){
+ const selected=$('focus').value,q=all?'':$('focusSearch').value.toLocaleLowerCase('sv-SE');
+ const choices=municipalities.filter(v=>v.label.toLocaleLowerCase('sv-SE').includes(q));
+ const list=$('focusList');list.replaceChildren(...choices.map(v=>{
+ const el=document.createElement('button');el.type='button';el.setAttribute('role','option');el.setAttribute('aria-selected',String(v.value===selected));el.textContent=v.label;
+ el.onclick=()=>{$('focus').value=v.value;closeMunicipality();$('focus').dispatchEvent(new Event('change'));};return el;
+ }));
+ list.hidden=false;$('focusSearch').setAttribute('aria-expanded','true');
+}
+
 function regression(p){
  const n=p.length;if(n<2)return null;
  const mx=p.reduce((s,v)=>s+v.x,0)/n,my=p.reduce((s,v)=>s+v.y,0)/n;
@@ -276,7 +285,13 @@ function renderTable(){
  $('tableStatus').textContent=data.length?('Visar '+(page*100+1)+'–'+Math.min(data.length,(page+1)*100)+' av '+data.length+' områden'):'Inga områden';
  $('prevPage').disabled=page===0;$('nextPage').disabled=page>=max;
 }
-$('focusSearch').oninput=municipalityOptions;
+$('focusSearch').oninput=()=>municipalityOptions();
+$('focusSearch').onfocus=()=>{$('focusSearch').select();municipalityOptions(true)};
+$('focusToggle').onclick=()=>{if(!$('focusList').hidden)closeMunicipality();else{$('focusSearch').focus();municipalityOptions(true)}};
+$('focusSearch').onkeydown=e=>{if(e.key==='Escape'){closeMunicipality();e.preventDefault()}else if(e.key==='ArrowDown'){municipalityOptions();$('focusList').querySelector('button')?.focus();e.preventDefault()}else if(e.key==='Enter'){ $('focusList').querySelector('button')?.click();e.preventDefault()}};
+document.addEventListener('click',e=>{if(!e.target.closest('.municipality-combo'))closeMunicipality()});
+$('focusList').addEventListener('keydown',e=>{if(e.key==='Escape'){closeMunicipality();$('focusSearch').focus();closeMunicipality()}else if(e.key==='ArrowDown'||e.key==='ArrowUp'){const next=e.key==='ArrowDown'?e.target.nextElementSibling:e.target.previousElementSibling;next?.focus();e.preventDefault()}});
+
 $('tableScope').onchange=()=>{page=0;renderTable()};
 $('prevPage').onclick=()=>{page--;renderTable()};
 $('nextPage').onclick=()=>{page++;renderTable()};
@@ -375,9 +390,9 @@ $('export').onclick=()=>{const url=URL.createObjectURL(new Blob(['\ufeff',Papa.u
  [income,standard,quartiles,names['2018'],names['2025']]=await Promise.all(['manifest.json','standard-manifest.json','quartiles-manifest.json','names-2018.json','names-2025.json'].map(p=>load('data/'+p)));
  opts('year',income.years.filter(y=>standard.years.includes(y)&&quartiles.years.includes(y)).reverse());opts('sex',income.sexes,'totalt');const mun=new Map();for(const lookup of Object.values(names))for(const [code,entry] of Object.entries(lookup)){const id=code.slice(0,4);mun.set(id,entry[1])}
  municipalities=[...mun].map(([value,name])=>({value,name,label:name+' ('+value+')'})).sort((a,b)=>a.name.localeCompare(b.name,'sv'));
- opts('focus',municipalities,'2580');
+ opts('focus',municipalities,'2580');closeMunicipality();
  for(const a of ['x','y']){opts(a+'s',dedicated?[{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]:[{value:'income',label:'Inkomststruktur'},{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]);if(quartilePage)$(a+'s').value='quartiles';configure(a,true)}
- for(const el of document.querySelectorAll('select:not(#tableScope):not(#histAxis):not(#rankAxis):not(#rankOrder):not(#boxAxis):not(#ageMeasure):not(#corrMeasure):not(#corrAge):not(#corrScope):not(#timeAxis):not(#mapAxis):not(#mapScope):not(#quartileOrder)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);render()};
+ for(const el of document.querySelectorAll('select:not(#tableScope):not(#histAxis):not(#rankAxis):not(#rankOrder):not(#boxAxis):not(#ageMeasure):not(#corrMeasure):not(#corrAge):not(#corrScope):not(#timeAxis):not(#mapAxis):not(#mapScope):not(#quartileOrder)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);if(el.id==='focus')closeMunicipality();render()};
  for(const id of ['histAxis','rankAxis','rankOrder'])$(id).onchange=()=>renderDistributions().catch(e=>{$('rankInfo').textContent=e.message});
  for(const id of ['boxAxis','ageMeasure'])if($(id))$(id).onchange=()=>renderExtra().catch(e=>{$('status').textContent=e.message});
  opts('corrMeasure',income.measures,'Medelvärde för samtliga, tkr');opts('corrAge',standard.ages,'totalt ålder');for(const id of ['corrMeasure','corrAge','corrScope'])$(id).onchange=renderCorrelation;
