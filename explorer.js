@@ -1,8 +1,30 @@
 const $=id=>document.getElementById(id);
 const dedicated=!!document.querySelector('[data-standard]');
 const quartilePage=!!document.querySelector('[data-quartiles]');
-let income,standard,quartiles,names={},points=[],seq=0;
+let income,standard,quartiles,referenceGroups,names={},points=[],seq=0;
 const cache=new Map();
+function withinReference(code,scope,selected){
+ const municipality=code.slice(0,4);
+ if(scope==='all')return true;
+ if(scope==='county')return municipality.slice(0,2)===selected.slice(0,2);
+ if(scope==='local')return municipality===selected;
+ const group=referenceGroups?.[scope]?.[selected]?.id;
+ return group!==undefined&&referenceGroups?.[scope]?.[municipality]?.id===group;
+}
+function referenceLabel(scope,selected,other=false){
+ if(scope==='all')return other?'Övriga Sverige':'Hela Sverige';
+ if(scope==='county')return other?'Övriga länet':'Kommunens län';
+ if(scope==='local')return municipalities.find(m=>m.value===selected)?.name||selected;
+ const g=referenceGroups?.[scope]?.[selected];
+ return (other?'Övriga i ':'')+(scope==='fa'?'FA25: ':'SKR 2023: ')+(g?.name||'Okänd grupp')+(scope==='skr'&&g?' ('+g.id+')':'');
+}
+function updateReferenceInfo(){
+ const selected=$('focus').value,scope=$('comparison').value;
+ const members=municipalities.filter(m=>withinReference(m.value,scope,selected));
+ $('referenceInfo').textContent=referenceLabel(scope,selected)+' · '+members.length+' kommuner';
+ $('referenceInfo').title=members.map(m=>m.name).join(', ');
+}
+
 const incomeIndex=(component,measure)=>income.components.indexOf(component)*income.measures.length+income.measures.indexOf(measure);
 let analysisAxes=null;
 let mapSeq=0, mapInstance=null, mapLayer=null, mapAbort=null;
@@ -83,7 +105,7 @@ async function renderTime(){
  const years=(src==='quartiles'?quartiles.years:src==='standard'?standard.years:income.years).slice().sort();
  const title=src==='quartiles'?c+' · Inkomstfördelning':src==='standard'?c+' · '+age:c+' · '+m+' · '+sex;
  const label=municipalities.find(v=>v.value===selected)?.name||selected;
- const other=comparison==='county'?'Övriga länet':'Övriga Sverige';
+ const other=referenceLabel(comparison,selected,true);
  const results=[[],[]];
  $('timeRun').disabled=true;$('timeTitle').textContent='Tidsutveckling – '+title;
  try{
@@ -94,7 +116,7 @@ async function renderTime(){
  // Read sequentially; do not retain all fourteen large CSV partitions.
  const res=await fetch(path);if(!res.ok)throw Error('Data saknas: '+path);
  const groups=[[],[]];
- const add=(code,v)=>{if(!Number.isFinite(v))return;if(comparison==='county'&&!code.startsWith(selected.slice(0,2)))return;if(comparison==='local'&&!code.startsWith(selected))return;groups[Number(code.startsWith(selected))].push(v)};
+ const add=(code,v)=>{if(!Number.isFinite(v))return;if(!withinReference(code,comparison,selected))return;groups[Number(code.startsWith(selected))].push(v)};
  if(src==='quartiles'){const data=await res.json(),idx=quartiles.measures.indexOf(c);for(const [code,row] of Object.entries(data))add(code,row[idx])}
  else if(src==='standard'){const data=await res.json(),idx=standard.ages.indexOf(age)*3+standard.measures.indexOf(c);for(const [code,row] of Object.entries(data))add(code,row[idx])}
  else{const data=await res.json(),idx=incomeIndex(c,m);for(const [code,row] of Object.entries(data))add(code,row[idx])}
@@ -128,7 +150,7 @@ let corrSeq=0;
 async function renderCorrelation(){
  const token=++corrSeq,year=$('year').value,sex=$('sex').value,selected=$('focus').value,comparison=$('comparison').value;
  const scope=$('corrScope').value==='local'?'local':comparison;
- const within=code=>scope==='all'||code.startsWith(scope==='county'?selected.slice(0,2):selected);
+ const within=code=>withinReference(code,scope,selected);
  const measure=$('corrMeasure').value,age=$('corrAge').value;
  $('corrInfo').textContent='Beräknar korrelationer…';
  try{
@@ -144,7 +166,7 @@ async function renderCorrelation(){
  for(let i=0;i<vars.length;i++){z.push(Array(vars.length).fill(null));counts.push(Array(vars.length).fill(0))}for(let i=0;i<vars.length;i++)for(let j=i;j<vars.length;j++){const result=pairCorrelation(vars[i].values,vars[j].values);z[i][j]=z[j][i]=result.r;counts[i][j]=counts[j][i]=result.n}
  const name=municipalities.find(m=>m.value===selected)?.name||selected;
  $('corrTitle').textContent='Korrelationsmatris – '+year;
- $('corrInfo').textContent=(scope==='all'?'Hela Sverige':scope==='county'?'Länet för '+name:name)+' · '+measure+' · '+sex+' (inkomst) · '+age+' (ekonomisk standard) · Inkomstfördelning: samtliga personer';
+ $('corrInfo').textContent=referenceLabel(scope,selected)+' · '+measure+' · '+sex+' (inkomst) · '+age+' (ekonomisk standard) · Inkomstfördelning: samtliga personer';
  await Plotly.react('corrPlot',[{type:'heatmap',x:labels,y:labels,z,customdata:counts,zmin:-1,zmax:1,colorscale:[[0,'#b91c1c'],[.5,'#ffffff'],[1,'#2563eb']],hoverongaps:false,hovertemplate:'%{y} × %{x}<br>r: %{z:.3f}<br>n: %{customdata}<extra></extra>',colorbar:{title:'Pearson r'}}],{height:Math.max(650,labels.length*31+300),margin:{l:290,r:65,t:20,b:300},xaxis:{tickangle:-60,automargin:true},yaxis:{autorange:'reversed',automargin:true}},{responsive:true,displaylogo:false});
  }catch(e){if(token===corrSeq){$('corrInfo').textContent=e.message;Plotly.purge('corrPlot')}}
 }
@@ -153,7 +175,7 @@ let extraSeq=0;
 async function renderExtra(){
  if(!analysisAxes)return;
  const token=++extraSeq,year=$('year').value,selected=$('focus').value,comparison=$('comparison').value;
- const within=code=>comparison==='all'||code.startsWith(comparison==='county'?selected.slice(0,2):selected);
+ const within=code=>withinReference(code,comparison,selected);
  const name=municipalities.find(m=>m.value===selected)?.name||selected;
  const a=analysisAxes[$('boxAxis').value],records=axisRecords(a).filter(p=>within(p.region));
  const by=new Map();for(const p of records){const code=p.region.slice(0,4);if(!by.has(code))by.set(code,[]);by.get(code).push(p.value)}
@@ -171,7 +193,7 @@ async function renderExtra(){
  }
  $('ageTitle').textContent=standard.measures[measure]+' – åldersprofil ('+year+')';
  $('ageInfo').textContent='Antal giltiga DeSO i '+name+': '+standard.ages.map((a,i)=>a+' '+counts[1][i]).join(' · ');
- await Plotly.react('agePlot',groupsAge.map((v,i)=>({type:'bar',name:i?name:comparison==='county'?'Övriga länet':'Övriga Sverige',x:standard.ages,y:v,customdata:counts[i],marker:{color:i?'#2563eb':'#9ca3af'},hovertemplate:'%{x}<br>Medel: %{y:.2f} %<br>n: %{customdata}<extra></extra>'})).filter((_,i)=>counts[i].some(n=>n>0)),{barmode:'group',margin:{l:75,r:20,t:20,b:80},yaxis:{title:'Oviktat medel av DeSO-andelar (%)',rangemode:'tozero'},legend:{orientation:'h'}},{responsive:true,displaylogo:false});
+ await Plotly.react('agePlot',groupsAge.map((v,i)=>({type:'bar',name:i?name:referenceLabel(comparison,selected,true),x:standard.ages,y:v,customdata:counts[i],marker:{color:i?'#2563eb':'#9ca3af'},hovertemplate:'%{x}<br>Medel: %{y:.2f} %<br>n: %{customdata}<extra></extra>'})).filter((_,i)=>counts[i].some(n=>n>0)),{barmode:'group',margin:{l:75,r:20,t:20,b:80},yaxis:{title:'Oviktat medel av DeSO-andelar (%)',rangemode:'tozero'},legend:{orientation:'h'}},{responsive:true,displaylogo:false});
 }
 
 
@@ -227,10 +249,10 @@ async function renderDistributions(){
  if(!analysisAxes)return;
  const selected=$('focus').value,comparison=$('comparison').value,municipality=municipalities.find(m=>m.value===selected)?.name||selected;
  const h=analysisAxes[$('histAxis').value],r=analysisAxes[$('rankAxis').value];
- const records=axisRecords(h).filter(p=>comparison==='all'||p.region.startsWith(comparison==='county'?selected.slice(0,2):selected));
+ const records=axisRecords(h).filter(p=>withinReference(p.region,comparison,selected));
  const b=distributionBins(records,selected);
  $('histTitle').textContent='Fördelning per DeSO – '+h.title+' ('+$('year').value+')';
- const otherLabel=comparison==='county'?'Övriga länet':'Övriga Sverige';
+ const otherLabel=referenceLabel(comparison,selected,true);
  const traces=[{type:'bar',name:otherLabel+' (n='+b.otherN+')',x:b.centers,y:b.other,width:b.width,marker:{color:'#9ca3af'},opacity:.65},{type:'bar',name:municipality+' (n='+b.localN+')',x:b.centers,y:b.local,width:b.width,marker:{color:'#2563eb'},opacity:.65}].filter((_,i)=>i?b.localN:b.otherN);
  await Plotly.react('histPlot',traces,{barmode:'overlay',margin:{l:65,r:20,t:20,b:100},xaxis:{title:h.title,automargin:true},yaxis:{title:'Andel DeSO (%)'},legend:{orientation:'h'}},{responsive:true,displaylogo:false});
  const dir=$('rankOrder').value==='asc'?1:-1;
@@ -354,6 +376,7 @@ $('axisLock').onchange=()=>{
  }
 };
 async function render(){
+ updateReferenceInfo();
  const token=++seq,year=$('year').value,sex=$('sex').value;
  const key=axisKey();if(renderedAxisKey!==null&&key!==renderedAxisKey)unlockAxes('Axellåset återställt eftersom variabelvalet ändrades.');
  scatterUpdating=true;$('axisLock').disabled=true;
@@ -365,10 +388,10 @@ async function render(){
  const lookup=names[year>='2024'?'2025':'2018'];
  points=[...x.values].filter(([code])=>y.values.has(code)).map(([region,v])=>({region,regso:lookup[region]?.[0]||'RegSO-namn saknas',kommun:lookup[region]?.[1]||region.slice(0,4),x:v,y:y.values.get(region),year,x_variable:x.title,y_variable:y.title,x_source:x.source,y_source:y.source}));
  const selected=$('focus').value, comparison=$('comparison').value;
- points=points.filter(p=>comparison==='all'||p.region.startsWith(comparison==='county'?selected.slice(0,2):selected));
+ points=points.filter(p=>withinReference(p.region,comparison,selected));
  const groups=[points.filter(p=>!p.region.startsWith(selected)),points.filter(p=>p.region.startsWith(selected))];
  const municipality=municipalities.find(m=>m.value===selected)?.name||selected;
- const otherLabel=comparison==='county'?'Övriga länet':'Övriga Sverige';
+ const otherLabel=referenceLabel(comparison,selected,true);
  const scatterHover=pointHover('plot',groups,'x','y',x.title,y.title);
  const traces=groups.map((g,i)=>({type:'scattergl',mode:'markers',name:i?municipality:otherLabel,x:g.map(p=>p.x),y:g.map(p=>p.y),customdata:g.map(p=>[p.regso,p.kommun,p.region]),hovertext:scatterHover.texts[i],hovertemplate:'%{hovertext}<extra></extra>',hoverlabel:{bgcolor:'#ffffff',font:{color:'#17283c'},bordercolor:'#64748b'},marker:{color:i?'#2563eb':'#9ca3af',size:i?9:5,opacity:i?.95:.35}}));
  const fit=regression(points), localFit=regression(groups[1]);
@@ -387,7 +410,7 @@ async function render(){
 }
 $('export').onclick=()=>{const url=URL.createObjectURL(new Blob(['\ufeff',Papa.unparse(points)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='deso-'+$('year').value+'.csv';a.click();URL.revokeObjectURL(url)};
 (async()=>{try{
- [income,standard,quartiles,names['2018'],names['2025']]=await Promise.all(['manifest.json','standard-manifest.json','quartiles-manifest.json','names-2018.json','names-2025.json'].map(p=>load('data/'+p)));
+ [income,standard,quartiles,names['2018'],names['2025'],referenceGroups]=await Promise.all(['manifest.json','standard-manifest.json','quartiles-manifest.json','names-2018.json','names-2025.json','reference-groups.json'].map(p=>load('data/'+p)));
  opts('year',income.years.filter(y=>standard.years.includes(y)&&quartiles.years.includes(y)).reverse());opts('sex',income.sexes,'totalt');const mun=new Map();for(const lookup of Object.values(names))for(const [code,entry] of Object.entries(lookup)){const id=code.slice(0,4);mun.set(id,entry[1])}
  municipalities=[...mun].map(([value,name])=>({value,name,label:name+' ('+value+')'})).sort((a,b)=>a.name.localeCompare(b.name,'sv'));
  opts('focus',municipalities,'2580');closeMunicipality();
@@ -454,7 +477,7 @@ async function renderDeepCharts(){
  await Plotly.react(id,[{type:'bar',orientation:'h',y:vals.map(v=>v.k),x:vals.map(v=>v.r),customdata:vals.map(v=>lookup[v.k]?.[0]||v.k),marker:{color:'#2563eb'},hovertemplate:'%{customdata} (RegSO)<br>%{y}<br>Kvot: %{x:.3f}<extra></extra>'}],{height:Math.max(350,vals.length*20+100),margin:{l:110,r:20,t:25,b:65},title:{text:vals.length+' av '+local.length+' områden',font:{size:13}},xaxis:{title},yaxis:{type:'category',autorange:'reversed'},shapes:[{type:'line',xref:'x',yref:'paper',x0:1,x1:1,y0:0,y1:1,line:{dash:'dot',color:'#64748b'}}]},config);
  if(token!==deepSeq)return;
  }
- const ps=entries.filter(([k,v])=>(scope==='all'||k.startsWith(scope==='county'?selected.slice(0,2):selected))&&Number.isFinite(v[0])&&Number.isFinite(v[3])).map(([region,v])=>({region,regso:lookup[region]?.[0]||region,kommun:lookup[region]?.[1]||region.slice(0,4),x:v[0],y:v[3]}));
+ const ps=entries.filter(([k,v])=>(withinReference(k,scope,selected))&&Number.isFinite(v[0])&&Number.isFinite(v[3])).map(([region,v])=>({region,regso:lookup[region]?.[0]||region,kommun:lookup[region]?.[1]||region.slice(0,4),x:v[0],y:v[3]}));
  const groups=[ps.filter(p=>!p.region.startsWith(selected)),ps.filter(p=>p.region.startsWith(selected))];
  const hover=pointHover('quadrantPlot',groups,'x','y','Kvartil 1 (%)','Kvartil 4 (%)');
  await Plotly.react('quadrantPlot',groups.map((g,i)=>({type:'scattergl',mode:'markers',name:i?name:'Övriga jämförelseområdet',x:g.map(p=>p.x),y:g.map(p=>p.y),customdata:g.map(p=>[p.regso,p.kommun,p.region]),hovertext:hover.texts[i],hovertemplate:'%{hovertext}<extra></extra>',marker:{color:i?'#2563eb':'#9ca3af',size:i?9:4,opacity:i?.95:.35}})),{xaxis:{title:'Kvartil 1 (%)',range:[0,100]},yaxis:{title:'Kvartil 4 (%)',range:[0,100]},shapes:[{type:'line',x0:25,x1:25,y0:0,y1:100,line:{dash:'dot',color:'#64748b'}},{type:'line',x0:0,x1:100,y0:25,y1:25,line:{dash:'dot',color:'#64748b'}}],legend:{orientation:'h'},hovermode:'closest',margin:{l:70,r:20,t:20,b:70}},config);
