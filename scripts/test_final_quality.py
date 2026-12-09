@@ -4,7 +4,7 @@ from playwright.sync_api import sync_playwright,expect
 ROOT=Path("site")
 OUT=Path("browser-results");OUT.mkdir(exist_ok=True)
 def read(path):return json.loads((ROOT/path).read_text())
-income=read("data/manifest.json");standard=read("data/standard-manifest.json")
+income=read("data/manifest.json");standard=read("data/standard-manifest.json");quartiles=read("data/quartiles-manifest.json")
 geo=read("geo/manifest.json")
 def close(a,b):
     if b is None:assert a is None,(a,b)
@@ -73,7 +73,7 @@ def check_map(page,values,scope,year,selected):
 results=[]
 with sync_playwright() as p:
     browser=p.chromium.launch(args=["--enable-unsafe-swiftshader"])
-    for filename in ("index.html","ekonomisk-standard.html"):
+    for filename in ("index.html","ekonomisk-standard.html","inkomstfordelning.html"):
         context=browser.new_context(viewport={"width":1440,"height":1000})
         page=context.new_page();page.set_default_timeout(90000)
         errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
@@ -87,6 +87,9 @@ with sync_playwright() as p:
         if filename=="index.html":
             rows=read(f"data/{year}-{sex}.json")
             i=income["components"].index(page.locator("#xc").input_value())*len(income["measures"])+income["measures"].index(page.locator("#xm").input_value())
+        elif filename=="inkomstfordelning.html":
+            rows=read(f"data/quartiles-{year}.json")
+            i=quartiles["measures"].index(page.locator("#xc").input_value())
         else:
             rows=std
             i=standard["ages"].index(page.locator("#xa").input_value())*len(standard["measures"])+standard["measures"].index(page.locator("#xc").input_value())
@@ -108,10 +111,16 @@ with sync_playwright() as p:
         if filename=="index.html":
             maps.append(check_map(page,values,"all",year,selected))
             page.locator("#mapPlot").screenshot(path=str(OUT/"national-map.png"))
+        if filename=="inkomstfordelning.html":
+            page.locator("#xc").select_option(quartiles["measures"][3])
+            expect(page.locator("#axisLock")).to_be_enabled()
+            page.wait_for_function("()=>document.getElementById('plot').layout?.xaxis?.title?.text?.includes('Kvartil 4')")
+            maps.append(check_map(page,col(rows,3),"all",year,selected))
+            assert maps[-1]["features"]==6160 and maps[-1]["valid"]==6158
         assert not errors,errors
         results.append({"page":filename,"initial_scatter_seconds":initial,"ranking_areas":n,"histogram":"passed","boxplot_inputs":"passed","maps":maps})
         print(results[-1],flush=True)
         context.close()
     browser.close()
 (OUT/"final-quality-report.json").write_text(json.dumps(results,ensure_ascii=False,indent=2))
-assert len(results)==2
+assert len(results)==3
