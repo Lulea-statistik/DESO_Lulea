@@ -20,7 +20,7 @@ permissions:
   actions: read
 concurrency:
   group: deso-build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -60,11 +60,12 @@ jobs:
         if: steps.mode.outputs.full == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           mkdir -p verified-snapshot
           if gh release view verified-data --json assets > /tmp/snapshot-assets.json 2>/tmp/snapshot-error; then
-            asset=$(jq -r '[.assets[] | select(.name | test("^snapshot-[0-9]+\\\\.tar$"))] | sort_by(.createdAt) | last | .name // empty' /tmp/snapshot-assets.json)
+            asset=$(jq -r '[.assets[] | select(.name | test("^snapshot-[0-9]+(-[0-9]+)?[.]tar$"))] | sort_by(.createdAt) | last | .name // empty' /tmp/snapshot-assets.json)
             if [[ -n "$asset" ]]; then
               gh release download verified-data --pattern "$asset" --output verified-snapshot/artifact.tar
               echo "source=$asset" >> "$GITHUB_OUTPUT"
@@ -89,6 +90,13 @@ jobs:
         run: |
           mkdir -p site
           tar -xf verified-snapshot/artifact.tar -C site
+          if [ -f site/snapshot-sha256.txt ]; then
+            (cd site && sha256sum --quiet -c snapshot-sha256.txt)
+            echo "Verified snapshot file checksums"
+          elif [ "${{ steps.snapshot.outputs.source }}" != bootstrap ]; then
+            echo "Missing integrity manifest in durable snapshot" >&2
+            exit 1
+          fi
           pip install fiona shapely pyproj
           python - <<'PY'
           import gzip, hashlib, json
@@ -170,6 +178,7 @@ jobs:
       - name: Remove uncompressed geometry after reference tests
         run: |
           python -u scripts/compress_geodata.py site --prune
+          (cd site && find data geo -type f -print0 | sort -z | xargs -0 sha256sum > snapshot-sha256.txt)
           du -sh site
       - uses: actions/upload-artifact@v4
         if: always()
@@ -214,8 +223,8 @@ jobs:
           if ! gh release view verified-data >/dev/null 2>&1; then
             gh release create verified-data --target main --prerelease --title "Verified data snapshots" --notes "Quality-tested data snapshots for offline code builds."
           fi
-          mv verified-snapshot/artifact.tar "snapshot-${GITHUB_RUN_ID}.tar"
-          gh release upload verified-data "snapshot-${GITHUB_RUN_ID}.tar"
+          mv verified-snapshot/artifact.tar "snapshot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tar"
+          gh release upload verified-data "snapshot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tar"
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build
