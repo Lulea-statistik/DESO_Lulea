@@ -12,6 +12,7 @@ data=root/"data"
 income=json.loads((data/"manifest.json").read_text())
 standard=json.loads((data/"standard-manifest.json").read_text())
 report={}
+municipal_out=out/"municipal";municipal_out.mkdir(exist_ok=True)
 codes_by_version={}
 for version in (2018,2025):
     groups=defaultdict(list);codes=set();repairs=[]
@@ -64,7 +65,20 @@ for version in (2018,2025):
     codes_by_version[version]=codes
     for county,features in groups.items():
         (out/f"deso-{version}-{county}.json").write_text(json.dumps({"type":"FeatureCollection","features":features},separators=(",",":")),encoding="utf-8")
-    report[str(version)]={"source_epsg":3006,"geojson_epsg":4326,"count":len(codes),"counties":sorted(groups),"years":{},"projection_repairs":repairs}
+    municipal_sizes={}
+    for county,features in groups.items():
+        by_municipality=defaultdict(list)
+        for feature in features:
+            by_municipality[feature["properties"]["desokod"][:4]].append(feature)
+        for code,items in by_municipality.items():
+            dest=municipal_out/f"deso-{version}-{code}.json"
+            dest.write_text(json.dumps({"type":"FeatureCollection","features":items},separators=(",",":")),encoding="utf-8")
+            assert json.loads(dest.read_text())=={"type":"FeatureCollection","features":items}
+            municipal_sizes[code]={"bytes":dest.stat().st_size,"features":len(items)}
+    assert len(municipal_sizes)==290
+    assert sum(v["features"] for v in municipal_sizes.values())==len(codes)
+    print("Municipal geometry Lulea",version,municipal_sizes["2580"],"county bytes",(out/f"deso-{version}-25.json").stat().st_size,flush=True)
+    report[str(version)]={"municipal":municipal_sizes,"source_epsg":3006,"geojson_epsg":4326,"count":len(codes),"counties":sorted(groups),"years":{},"projection_repairs":repairs}
 for year in income["years"]:
     version=2025 if int(year)>=2024 else 2018
     codes=codes_by_version[version]
