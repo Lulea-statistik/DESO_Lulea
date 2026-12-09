@@ -61,6 +61,7 @@ jobs:
           python scripts/check_site.py site
           python -u scripts/compact_income.py site/data
           python -u scripts/check_map_data.py site
+          python -u scripts/compress_geodata.py site
           node --check site/explorer.js
           du -sh site
       - name: Install Chromium browser tests
@@ -77,6 +78,10 @@ jobs:
           python -u scripts/test_final_quality.py
           python -u scripts/test_quartile_page.py
           python -u scripts/test_standalone_views.py
+      - name: Remove uncompressed geometry after reference tests
+        run: |
+          python -u scripts/compress_geodata.py site --prune
+          du -sh site
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -91,7 +96,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: map-quality-report
-          path: site/map-quality.json
+          path: |
+            site/map-quality.json
+            site/geometry-compression-report.json
           retention-days: 7
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

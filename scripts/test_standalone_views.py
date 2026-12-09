@@ -30,8 +30,13 @@ with sync_playwright() as p:
             expect(page.locator("#mapInfo")).to_contain_text("48 DeSO",timeout=90000)
             expect(page.locator("#mapInfo")).to_contain_text("DeSO 2025")
             assert page.evaluate("()=>mapLayer.getLayers().length")==48
-            assert any("/geo/municipal/deso-2025-2580.json" in u for u in requests),requests
-            assert not any("/geo/deso-2025-25.json" in u for u in requests),requests
+            assert any(u.endswith("/geo/municipal/deso-2025-2580.bin") for u in requests),requests
+            assert not any("/geo/" in u and "deso-" in u and u.endswith(".json") for u in requests),requests
+            expected=json.loads(Path("site/geo/municipal/deso-2025-2580.json").read_text())
+            # Leaflet may close or reorder rings in its own representation; verify decoded source exactly instead.
+            decoded=page.evaluate("()=>loadCounty('2025','2580',new AbortController().signal)")
+            assert decoded==expected
+            assert not any(u.endswith("/geo/deso-2025-25.bin") for u in requests),requests
             page.locator("#year").select_option("2023")
             expect(page.locator("#mapInfo")).to_contain_text("DeSO 2018",timeout=90000)
             assert page.evaluate("()=>mapLayer.getLayers().length")==46
