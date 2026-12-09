@@ -68,12 +68,14 @@ for version in (2018,2025):
     municipal_sizes={}
     for county,features in groups.items():
         by_municipality=defaultdict(list)
-        for feature in features:
+        # Compare the actual published JSON representations, not tuples against lists.
+        published=json.loads((out/f"deso-{version}-{county}.json").read_text(encoding="utf-8"))
+        for feature in published["features"]:
             by_municipality[feature["properties"]["desokod"][:4]].append(feature)
         for code,items in by_municipality.items():
             dest=municipal_out/f"deso-{version}-{code}.json"
             dest.write_text(json.dumps({"type":"FeatureCollection","features":items},separators=(",",":")),encoding="utf-8")
-            assert json.loads(dest.read_text())=={"type":"FeatureCollection","features":items}
+            assert json.loads(dest.read_text(encoding="utf-8"))=={"type":"FeatureCollection","features":items},(version,code,"municipality differs from county JSON")
             municipal_sizes[code]={"bytes":dest.stat().st_size,"features":len(items)}
     assert len(municipal_sizes)==290
     assert sum(v["features"] for v in municipal_sizes.values())==len(codes)
