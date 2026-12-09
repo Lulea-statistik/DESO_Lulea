@@ -1,6 +1,7 @@
 const $=id=>document.getElementById(id);
 const dedicated=!!document.querySelector('[data-standard]');
 const quartilePage=!!document.querySelector('[data-quartiles]');
+const standalone=document.querySelector('main')?.dataset.view||'';
 let income,standard,quartiles,referenceGroups,names={},points=[],seq=0;
 const cache=new Map();
 function withinReference(code,scope,selected){
@@ -91,15 +92,16 @@ async function renderMap(){
  finally{if(token===mapSeq)$('mapRun').disabled=false}
 }
 
-let timeSeq=0;
+let timeSeq=0,timeAbort=null;
 function invalidateTime(){
- timeSeq++;$('timeRun').disabled=!ready;$('timeInfo').textContent='Beräkna tidsserien för aktuella filter.';Plotly.purge('timePlot');
+ timeSeq++;timeAbort?.abort();$('timeRun').disabled=!ready;$('timeInfo').textContent='Beräkna tidsserien för aktuella filter.';Plotly.purge('timePlot');
 }
 function quantileSorted(a,p){
  if(!a.length)return null;
  const i=(a.length-1)*p,j=Math.floor(i);return a[j]+(a[Math.min(j+1,a.length-1)]-a[j])*(i-j);
 }
 async function renderTime(){
+ timeAbort?.abort();const controller=new AbortController();timeAbort=controller;
  const token=++timeSeq,a=$('timeAxis').value,selected=$('focus').value,comparison=$('comparison').value,sex=$('sex').value;
  const src=$(a+'s').value,c=$(a+'c').value,m=$(a+'m').value,age=$(a+'a').value;
  const years=(src==='quartiles'?quartiles.years:src==='standard'?standard.years:income.years).slice().sort();
@@ -114,7 +116,7 @@ async function renderTime(){
  $('timeInfo').textContent='Läser '+year+'…';
  const path=src==='quartiles'?'data/quartiles-'+year+'.json':src==='standard'?'data/standard-'+year+'.json':'data/'+encodeURIComponent(year+'-'+sex)+'.json';
  // Read sequentially; do not retain all fourteen large CSV partitions.
- const res=await fetch(path);if(!res.ok)throw Error('Data saknas: '+path);
+ const res=await fetch(path,{signal:controller.signal});if(!res.ok)throw Error('Data saknas: '+path);
  const groups=[[],[]];
  const add=(code,v)=>{if(!Number.isFinite(v))return;if(!withinReference(code,comparison,selected))return;groups[Number(code.startsWith(selected))].push(v)};
  if(src==='quartiles'){const data=await res.json(),idx=quartiles.measures.indexOf(c);for(const [code,row] of Object.entries(data))add(code,row[idx])}
@@ -314,10 +316,10 @@ $('focusSearch').onkeydown=e=>{if(e.key==='Escape'){closeMunicipality();e.preven
 document.addEventListener('click',e=>{if(!e.target.closest('.municipality-combo'))closeMunicipality()});
 $('focusList').addEventListener('keydown',e=>{if(e.key==='Escape'){closeMunicipality();$('focusSearch').focus();closeMunicipality()}else if(e.key==='ArrowDown'||e.key==='ArrowUp'){const next=e.key==='ArrowDown'?e.target.nextElementSibling:e.target.previousElementSibling;next?.focus();e.preventDefault()}});
 
-$('tableScope').onchange=()=>{page=0;renderTable()};
-$('prevPage').onclick=()=>{page--;renderTable()};
-$('nextPage').onclick=()=>{page++;renderTable()};
-$('regression').onchange=()=>{if(ready)render()};
+if($('tableScope'))$('tableScope').onchange=()=>{page=0;renderTable()};
+if($('prevPage'))$('prevPage').onclick=()=>{page--;renderTable()};
+if($('nextPage'))$('nextPage').onclick=()=>{page++;renderTable()};
+if($('regression'))$('regression').onchange=()=>{if(ready)render()};
 
 async function load(path){
  if(!cache.has(path)){const p=fetch(path).then(async r=>{if(!r.ok)throw Error('Data saknas: '+path);return r.json()});cache.set(path,p);p.catch(()=>{if(cache.get(path)===p)cache.delete(path)})}
@@ -365,7 +367,7 @@ function currentRanges(){
 function unlockAxes(message='Spridningsdiagrammets X- och Y-skala.'){
  lockedRanges=null;$('axisLock').checked=false;$('axisLockInfo').textContent=message;
 }
-$('axisLock').onchange=()=>{
+if($('axisLock'))$('axisLock').onchange=()=>{
  if($('axisLock').checked){
   lockedRanges=currentRanges();
   if(!lockedRanges){unlockAxes();return}
@@ -377,6 +379,7 @@ $('axisLock').onchange=()=>{
 };
 async function render(){
  updateReferenceInfo();
+ if(standalone){$('status').textContent='';if(standalone==='time')await renderTime();else await renderMap();return;}
  const token=++seq,year=$('year').value,sex=$('sex').value;
  const key=axisKey();if(renderedAxisKey!==null&&key!==renderedAxisKey)unlockAxes('Axellåset återställt eftersom variabelvalet ändrades.');
  scatterUpdating=true;$('axisLock').disabled=true;
@@ -408,18 +411,20 @@ async function render(){
  $('status').textContent=points.length.toLocaleString('sv-SE')+' områden med båda värdena · '+groups[1].length+' framhävda · '+year+(points.length?'':' · Inga gemensamma värden');$('export').disabled=!points.length;page=0;renderTable();analysisAxes={x,y};await renderDistributions();if(token===seq)await renderExtra();if(token===seq)await renderCorrelation();if(token===seq&&quartilePage){await renderQuartilePage();if(token===seq)await renderDeepCharts();}
  }catch(e){if(token!==seq)return;scatterUpdating=false;$('axisLock').disabled=true;unlockAxes();$('status').textContent=e.message;points=[];analysisAxes=null;extraSeq++;corrSeq++;Plotly.purge('corrPlot');Plotly.purge('boxPlot');if(dedicated)Plotly.purge('agePlot');Plotly.purge('histPlot');Plotly.purge('rankPlot');renderTable();$('regStats').textContent='';Plotly.purge('plot')}
 }
-$('export').onclick=()=>{const url=URL.createObjectURL(new Blob(['\ufeff',Papa.unparse(points)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='deso-'+$('year').value+'.csv';a.click();URL.revokeObjectURL(url)};
+if($('export'))$('export').onclick=()=>{const url=URL.createObjectURL(new Blob(['\ufeff',Papa.unparse(points)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='deso-'+$('year').value+'.csv';a.click();URL.revokeObjectURL(url)};
 (async()=>{try{
  [income,standard,quartiles,names['2018'],names['2025'],referenceGroups]=await Promise.all(['manifest.json','standard-manifest.json','quartiles-manifest.json','names-2018.json','names-2025.json','reference-groups.json'].map(p=>load('data/'+p)));
  opts('year',income.years.filter(y=>standard.years.includes(y)&&quartiles.years.includes(y)).reverse());opts('sex',income.sexes,'totalt');const mun=new Map();for(const lookup of Object.values(names))for(const [code,entry] of Object.entries(lookup)){const id=code.slice(0,4);mun.set(id,entry[1])}
  municipalities=[...mun].map(([value,name])=>({value,name,label:name+' ('+value+')'})).sort((a,b)=>a.name.localeCompare(b.name,'sv'));
  opts('focus',municipalities,'2580');closeMunicipality();
- for(const a of ['x','y']){opts(a+'s',dedicated?[{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]:[{value:'income',label:'Inkomststruktur'},{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]);if(quartilePage)$(a+'s').value='quartiles';configure(a,true)}
+ for(const a of standalone?['x']:['x','y']){opts(a+'s',dedicated?[{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]:[{value:'income',label:'Inkomststruktur'},{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]);if(quartilePage)$(a+'s').value='quartiles';if(standalone)$(a+'s').value='standard';configure(a,true)}
  for(const el of document.querySelectorAll('select:not(#tableScope):not(#histAxis):not(#rankAxis):not(#rankOrder):not(#boxAxis):not(#ageMeasure):not(#corrMeasure):not(#corrAge):not(#corrScope):not(#timeAxis):not(#mapAxis):not(#mapScope):not(#quartileOrder)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);if(el.id==='focus')closeMunicipality();render()};
+ if(standalone){if(standalone==='time')$('timeRun').onclick=renderTime;else{$('mapScope').onchange=renderMap;$('mapRun').onclick=renderMap;}ready=true;await render();return;}
  for(const id of ['histAxis','rankAxis','rankOrder'])$(id).onchange=()=>renderDistributions().catch(e=>{$('rankInfo').textContent=e.message});
  for(const id of ['boxAxis','ageMeasure'])if($(id))$(id).onchange=()=>renderExtra().catch(e=>{$('status').textContent=e.message});
  opts('corrMeasure',income.measures,'Medelvärde för samtliga, tkr');opts('corrAge',standard.ages,'totalt ålder');for(const id of ['corrMeasure','corrAge','corrScope'])$(id).onchange=renderCorrelation;
  $('mapAxis').onchange=invalidateMap;$('mapScope').onchange=invalidateMap;$('mapRun').onclick=renderMap;
+ for(const details of document.querySelectorAll('.legacy-analysis'))details.addEventListener('toggle',()=>{if(!details.open)return;const gd=details.querySelector('#timePlot');if(gd?.data)Plotly.Plots.resize(gd);if(details.querySelector('#mapPlot')&&mapInstance){mapInstance.invalidateSize();if(mapLayer)mapInstance.fitBounds(mapLayer.getBounds(),{padding:[15,15],maxZoom:12});}});
  $('timeAxis').onchange=invalidateTime;$('timeRun').onclick=renderTime;
  if(quartilePage)$('deepTimeRun').onclick=renderDeepTime;
  if(quartilePage)$('quartileOrder').onchange=()=>renderQuartilePage().catch(e=>{$('quartileInfo').textContent=e.message});
