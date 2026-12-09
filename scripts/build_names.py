@@ -1,11 +1,24 @@
-import io, json, re, sys, urllib.request
+import io, json, re, sys, time, urllib.request, urllib.error, http.client
 from pathlib import Path
 from openpyxl import load_workbook
 root=Path(sys.argv[1])
 base="https://www.scb.se/contentassets/923c3627a8a042a5b9215e8ff3bde0a3/"
+def download(url):
+    for attempt in range(1,6):
+        try:
+            request=urllib.request.Request(url,headers={"User-Agent":"DESO-Lulea-data-build/1.0"})
+            with urllib.request.urlopen(request,timeout=90) as response:
+                return response.read()
+        except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
+            if isinstance(exc,urllib.error.HTTPError) and exc.code not in (408,429,500,502,503,504):
+                raise
+            if attempt==5:
+                raise
+            delay=2**attempt
+            print(f"SCB download attempt {attempt}/5 failed: {exc}; retry in {delay}s",flush=True)
+            time.sleep(delay)
 for version, file in [(2018,"koppling-deso2018-regso2020_2026-03-25.xlsx"),(2025,"koppling-deso2025-regso2025_2026-03-25.xlsx")]:
-    with urllib.request.urlopen(base+file,timeout=90) as r:
-        book=load_workbook(io.BytesIO(r.read()),read_only=True,data_only=True)
+    book=load_workbook(io.BytesIO(download(base+file)),read_only=True,data_only=True)
     candidates=[]
     for sheet in book:
         rows=list(sheet.values)
