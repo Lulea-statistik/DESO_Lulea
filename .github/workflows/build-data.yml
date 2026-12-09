@@ -20,18 +20,65 @@ permissions:
   actions: read
 concurrency:
   group: deso-build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      full: ${{ steps.mode.outputs.full }}
+      source: ${{ steps.snapshot.outputs.source }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Restore verified main snapshot for PR tests
-        if: github.event_name == 'pull_request'
+      - name: Choose build mode
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" == schedule || "$EVENT" == workflow_dispatch ]]; then
+            echo "full=true" >> "$GITHUB_OUTPUT"
+          elif ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "full=true" >> "$GITHUB_OUTPUT"
+          else
+            changed=$(git diff --name-only "$BASE" "$HEAD")
+            if grep -Eq '^scripts/(build_[^/]+|compact_income|compress_geodata|check_geography|check_site|check_map_data)\.py$' <<< "$changed"; then
+              echo "full=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "full=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+      - name: Locate durable verified snapshot
+        id: snapshot
+        if: steps.mode.outputs.full == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p verified-snapshot
+          if gh release view verified-data --json assets > /tmp/snapshot-assets.json 2>/tmp/snapshot-error; then
+            asset=$(jq -r '[.assets[] | select(.name | test("^snapshot-[0-9]+(-[0-9]+)?[.]tar$"))] | sort_by(.createdAt) | last | .name // empty' /tmp/snapshot-assets.json)
+            if [[ -n "$asset" ]]; then
+              gh release download verified-data --pattern "$asset" --output verified-snapshot/artifact.tar
+              echo "source=$asset" >> "$GITHUB_OUTPUT"
+              echo "Using durable snapshot $asset" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          elif ! grep -qi 'release not found' /tmp/snapshot-error; then
+            cat /tmp/snapshot-error >&2
+            exit 1
+          fi
+          echo "source=bootstrap" >> "$GITHUB_OUTPUT"
+      - name: Bootstrap from verified main run
+        if: steps.mode.outputs.full == 'false' && steps.snapshot.outputs.source == 'bootstrap'
         uses: actions/download-artifact@v4
         with:
           name: github-pages
@@ -39,10 +86,17 @@ jobs:
           github-token: ${{ github.token }}
           path: verified-snapshot
       - name: Reconstruct exact reference geometry from verified snapshot
-        if: github.event_name == 'pull_request'
+        if: steps.mode.outputs.full == 'false'
         run: |
           mkdir -p site
           tar -xf verified-snapshot/artifact.tar -C site
+          if [ -f site/snapshot-sha256.txt ]; then
+            (cd site && sha256sum --quiet -c snapshot-sha256.txt)
+            echo "Verified snapshot file checksums"
+          elif [ "${{ steps.snapshot.outputs.source }}" != bootstrap ]; then
+            echo "Missing integrity manifest in durable snapshot" >&2
+            exit 1
+          fi
           pip install fiona shapely pyproj
           python - <<'PY'
           import gzip, hashlib, json
@@ -56,50 +110,50 @@ jobs:
               assert len(content)==meta["raw_bytes"]
               assert hashlib.sha256(content).hexdigest()==meta["sha256"]
               raw.write_bytes(content)
-          print("Restored 622 exact reference geometries from verified main run 48301049285")
+          print("Restored 622 exact reference geometries from verified snapshot")
           PY
       - name: Download official SCB archive
-        if: github.event_name != 'pull_request'
+        if: steps.mode.outputs.full == 'true'
         run: curl --fail --location --show-error --progress-bar --connect-timeout 30 --max-time 600 --retry 2 --retry-max-time 900 --output scb.zip 'https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/TAB6683_sv.zip'
-      - if: github.event_name != 'pull_request'
+      - if: steps.mode.outputs.full == 'true'
         run: python -u scripts/build_data.py scb.zip site/data
-      - if: github.event_name != 'pull_request'
+      - if: steps.mode.outputs.full == 'true'
         run: python scripts/check_geography.py site/data/manifest.json
-      - if: github.event_name != 'pull_request'
+      - if: steps.mode.outputs.full == 'true'
         run: pip install openpyxl==3.1.5
-      - if: github.event_name != 'pull_request'
+      - if: steps.mode.outputs.full == 'true'
         run: python -u scripts/build_names.py site/data
       - name: Build verified reference groups
-        if: github.event_name != 'pull_request'
+        if: steps.mode.outputs.full == 'true'
         run: |
           curl -fL --retry 2 -o fa.xlsx 'https://www.scb.se/contentassets/c4b8142033a9440ca53725ca32321a74/fa-regioner-2025-ar-indelning.xlsx'
           curl -fL --retry 2 -o skr.xlsx 'https://www.scb.se/contentassets/c4b8142033a9440ca53725ca32321a74/kommungruppsindelning-2023.xlsx'
           python -u scripts/build_reference_groups.py fa.xlsx skr.xlsx site/data
       - name: Download economic standard
-        if: github.event_name != 'pull_request'
+        if: steps.mode.outputs.full == 'true'
         run: curl --fail --location --show-error --progress-bar --connect-timeout 30 --max-time 600 --retry 2 --output standard.zip 'https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/TAB6685_sv.zip'
-      - if: github.event_name != 'pull_request'
+      - if: steps.mode.outputs.full == 'true'
         run: python -u scripts/build_standard.py standard.zip site/data
       - name: Download income quartiles
-        if: github.event_name != 'pull_request'
+        if: steps.mode.outputs.full == 'true'
         run: curl --fail --location --show-error --retry 2 --max-time 600 -o quartiles.zip 'https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/TAB6684_sv.zip'
-      - if: github.event_name != 'pull_request'
+      - if: steps.mode.outputs.full == 'true'
         run: python -u scripts/build_quartiles.py quartiles.zip site/data
       - name: Download verified DeSO boundaries
-        if: github.event_name != 'pull_request'
+        if: steps.mode.outputs.full == 'true'
         run: |
           pip install fiona shapely pyproj
           for version in 2018 2025; do
             curl --fail --location --show-error --retry 2 --connect-timeout 30 --max-time 600 -o "deso-${version}.gpkg" "https://geodata.scb.se/geoserver/stat/wfs?REQUEST=GetFeature&TYPENAMES=stat%3ADeSO_${version}&outputFormat=geopackage&service=WFS&version=1.1.0"
           done
-      - if: github.event_name != 'pull_request'
+      - if: steps.mode.outputs.full == 'true'
         run: python -u scripts/build_geodata.py site
       - name: Assemble static site
         run: |
           cp index.html ekonomisk-standard.html inkomstfordelning.html tidsutveckling.html kartor.html explorer.js site/
           touch site/.nojekyll
           du -sh site
-          if [ "${{ github.event_name }}" != 'pull_request' ]; then
+          if [ "${{ steps.mode.outputs.full }}" = 'true' ]; then
             python scripts/check_site.py site
             python -u scripts/compact_income.py site/data
           fi
@@ -124,6 +178,7 @@ jobs:
       - name: Remove uncompressed geometry after reference tests
         run: |
           python -u scripts/compress_geodata.py site --prune
+          (cd site && find data geo -type f -print0 | sort -z | xargs -0 sha256sum > snapshot-sha256.txt)
           du -sh site
       - uses: actions/upload-artifact@v4
         if: always()
@@ -147,6 +202,29 @@ jobs:
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           path: site
+  persist:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && (needs.build.outputs.full == 'true' || needs.build.outputs.source == 'bootstrap')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          path: verified-snapshot
+      - name: Preserve verified snapshot indefinitely
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if ! gh release view verified-data >/dev/null 2>&1; then
+            gh release create verified-data --target main --prerelease --title "Verified data snapshots" --notes "Quality-tested data snapshots for offline code builds."
+          fi
+          mv verified-snapshot/artifact.tar "snapshot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tar"
+          gh release upload verified-data "snapshot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tar"
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build
