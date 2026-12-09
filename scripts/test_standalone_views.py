@@ -7,7 +7,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch(args=["--enable-unsafe-swiftshader"])
     for filename in ("tidsutveckling.html","kartor.html"):
         page=browser.new_page(viewport={"width":1440,"height":1000})
-        errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
+        errors=[];requests=[];page.on("pageerror",lambda e:errors.append(str(e)));page.on("request",lambda r:requests.append(r.url))
         page.goto("http://127.0.0.1:8765/"+filename,wait_until="domcontentloaded")
         expect(page.locator("#xs")).to_have_value("standard")
         expect(page.locator("#focus")).to_have_value("2580")
@@ -30,6 +30,8 @@ with sync_playwright() as p:
             expect(page.locator("#mapInfo")).to_contain_text("48 DeSO",timeout=90000)
             expect(page.locator("#mapInfo")).to_contain_text("DeSO 2025")
             assert page.evaluate("()=>mapLayer.getLayers().length")==48
+            assert any("/geo/municipal/deso-2025-2580.json" in u for u in requests),requests
+            assert not any("/geo/deso-2025-25.json" in u for u in requests),requests
             page.locator("#year").select_option("2023")
             expect(page.locator("#mapInfo")).to_contain_text("DeSO 2018",timeout=90000)
             assert page.evaluate("()=>mapLayer.getLayers().length")==46
