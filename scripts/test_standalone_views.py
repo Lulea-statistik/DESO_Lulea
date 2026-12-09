@@ -82,6 +82,24 @@ with sync_playwright() as p:
             page.locator("#xs").select_option("quartiles")
             expect(page.locator("#mapRun")).to_be_enabled(timeout=90000)
             expect(page.locator("#mapTitle")).to_contain_text("Medianvärde")
+            page.locator("#year").select_option("2024")
+            expect(page.locator("#mapRun")).to_be_enabled(timeout=90000)
+            before=len(requests)
+            page.locator("#mapScope").select_option("all")
+            expect(page.locator("#mapInfo")).to_contain_text("Översiktsgeometri",timeout=120000)
+            assert page.evaluate("()=>mapLayer.getLayers().length")==6160
+            assert any(u.endswith("/geo/overview/sweden-2025.bin") for u in requests[before:])
+            assert not any("/geo/deso-" in u for u in requests[before:])
+            expected_codes=set()
+            for path in Path("site/geo").glob("deso-2025-*.json"):
+                expected_codes.update(f["properties"]["desokod"] for f in json.loads(path.read_text())["features"])
+            assert set(page.evaluate("()=>mapLayer.getLayers().map(l=>l.feature.properties.desokod)"))==expected_codes
+            page.locator("#mapFullDetail").check()
+            expect(page.locator("#mapInfo")).to_contain_text("Fullständig geometri",timeout=180000)
+            assert page.evaluate("()=>mapLayer.getLayers().length")==6160
+            page.locator("#mapFullDetail").uncheck()
+            expect(page.locator("#mapInfo")).to_contain_text("Översiktsgeometri",timeout=120000)
+            print("National overview and original detail verified",flush=True)
         assert not any("papaparse" in u for u in requests),requests
         if filename=="kartor.html":
             assert not any("plotly" in u for u in requests),requests
