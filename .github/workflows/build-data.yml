@@ -175,6 +175,13 @@ jobs:
           python -u scripts/test_final_quality.py
           python -u scripts/test_quartile_page.py
           python -u scripts/test_standalone_views.py
+      - name: Compare geographic detail levels (diagnostic)
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        timeout-minutes: 18
+        continue-on-error: true
+        run: |
+          pip install 'shapely>=2.1,<2.2'
+          python -u scripts/audit_geometry_detail.py site
       - name: Measure browser performance (diagnostic)
         if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         continue-on-error: true
