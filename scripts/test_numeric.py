@@ -76,6 +76,7 @@ with sync_playwright() as p:
         slope,intercept=statistics.linear_regression(x,y)
         line=next(t for t in traces if t.get("mode")=="lines")
         for v,w in zip(line["x"],line["y"]):close(w,intercept+slope*v)
+        page.locator('details.legacy-analysis').filter(has=page.locator("#timeRun")).evaluate("(el)=>el.open=true")
         page.locator("#timeRun").click()
         expect(page.locator("#timeInfo")).to_contain_text("Median och kvartilintervall",timeout=120000)
         times=plot(page,"timePlot")
@@ -102,11 +103,15 @@ with sync_playwright() as p:
         expect(page.locator("#ym")).to_be_disabled()
         count=check_scatter(plot(page,"plot"),a,column(qr,3))
         assert count==len(a.keys()&column(qr,3).keys())
+        page.locator('details.legacy-analysis').filter(has=page.locator("#mapRun")).evaluate("(el)=>el.open=true")
         page.locator("#mapAxis").select_option("y")
+        page.locator('details.legacy-analysis').filter(has=page.locator("#mapRun")).evaluate("(el)=>el.open=true")
         page.locator("#mapRun").click()
         expect(page.locator("#mapInfo")).to_contain_text("DeSO 2025",timeout=90000)
         assert page.evaluate("()=>mapLayer.getLayers().length")==48
+        page.locator('details.legacy-analysis').filter(has=page.locator("#timeRun")).evaluate("(el)=>el.open=true")
         page.locator("#timeAxis").select_option("y")
+        page.locator('details.legacy-analysis').filter(has=page.locator("#timeRun")).evaluate("(el)=>el.open=true")
         page.locator("#timeRun").click()
         expect(page.locator("#timeInfo")).to_contain_text("Median och kvartilintervall",timeout=120000)
         for t in plot(page,"timePlot"):

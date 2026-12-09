@@ -7,6 +7,8 @@ on:
       - index.html
       - ekonomisk-standard.html
       - inkomstfordelning.html
+      - tidsutveckling.html
+      - kartor.html
       - explorer.js
       - scripts/**
       - .github/workflows/build-data.yml
@@ -53,7 +55,7 @@ jobs:
       - run: python -u scripts/build_geodata.py site
       - name: Assemble static site
         run: |
-          cp index.html ekonomisk-standard.html inkomstfordelning.html explorer.js site/
+          cp index.html ekonomisk-standard.html inkomstfordelning.html tidsutveckling.html kartor.html explorer.js site/
           touch site/.nojekyll
           du -sh site
           python scripts/check_site.py site
@@ -74,6 +76,7 @@ jobs:
           python -u scripts/test_numeric.py
           python -u scripts/test_final_quality.py
           python -u scripts/test_quartile_page.py
+          python -u scripts/test_standalone_views.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
