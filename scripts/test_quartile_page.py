@@ -73,7 +73,7 @@ with sync_playwright() as p:
     page.locator("#year").select_option("2023")
     assert check("2023","2580",3)==46
     page.locator("#focusSearch").fill("Boden")
-    page.locator("#focusList").get_by_role("option",name="Boden (2582)",exact=True).click()
+    page.locator("#focusList").get_by_role("option",name="Boden",exact=True).click()
     check("2023","2582",3)
     page.wait_for_function("()=>document.getElementById('nationalPlot').data?.length===2",timeout=90000)
     traces=page.evaluate("()=>document.getElementById('nationalPlot').data")
