@@ -81,7 +81,7 @@ with sync_playwright() as p:
             page.locator("#mapRun").click()
             map_ready("2018",46)
             page.locator("#focusSearch").fill("Boden")
-            page.locator("#focusList").get_by_role("option",name="Boden (2582)",exact=True).click()
+            page.locator("#focusList").get_by_role("option",name="Boden",exact=True).click()
             ready()
             expect(page.locator("#regStats")).to_contain_text("Boden")
             select("comparison","local")
