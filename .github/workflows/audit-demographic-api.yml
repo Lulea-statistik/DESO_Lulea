@@ -1,0 +1,24 @@
+name: Audit demographic API geography
+on:
+  pull_request:
+    paths:
+      - scripts/audit_demographic_api.py
+      - .github/workflows/audit-demographic-api.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -u scripts/audit_demographic_api.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demographic-api-audit
+          path: demographic-api-audit/
