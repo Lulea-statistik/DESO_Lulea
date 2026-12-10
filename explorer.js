@@ -237,7 +237,7 @@ async function renderTime(){
  const token=++timeSeq,a=$('timeAxis').value,selected=$('focus').value,comparison=$('comparison').value,sex=$('sex').value;
  const src=$(a+'s').value,c=$(a+'c').value,m=$(a+'m').value,age=$(a+'a').value;
  const years=(src==='quartiles'?quartiles.years:src==='standard'?standard.years:income.years).slice().sort();
- const isCount=src==='income'&&a==='y'&&c==='Antal personer totalt';
+ const isCount=src==='income'&&c==='Antal personer totalt';
  const title=src==='quartiles'?c+' · Inkomstfördelning':src==='standard'?c+' · '+age:isCount?c+' · '+sex:c+' · '+m+' · '+sex;
  const label=municipalities.find(v=>v.value===selected)?.name||selected;
  const other=referenceLabel(comparison,selected,true);
@@ -414,7 +414,7 @@ function closeMunicipality(){
 }
 function municipalityOptions(all=false){
  const selected=$('focus').value,q=all?'':$('focusSearch').value.toLocaleLowerCase('sv-SE');
- const choices=municipalities.filter(v=>v.label.toLocaleLowerCase('sv-SE').includes(q));
+ const choices=municipalities.filter(v=>v.label.toLocaleLowerCase('sv-SE').includes(q)||v.value.includes(q));
  const list=$('focusList');list.replaceChildren(...choices.map(v=>{
  const el=document.createElement('button');el.type='button';el.setAttribute('role','option');el.setAttribute('aria-selected',String(v.value===selected));el.textContent=v.label;
  el.onclick=()=>{$('focus').value=v.value;closeMunicipality();$('focus').dispatchEvent(new Event('change'));};return el;
@@ -481,7 +481,7 @@ function configure(a,initial=false){
  if(isQuartiles){opts(a+'c',quartiles.measures,quartiles.measures.includes(oldC)?oldC:quartiles.measures[a==='x'?4:5]);opts(a+'m',['Enligt variabel']);m.disabled=true}
  else if(isStandard){opts(a+'c',standard.measures,initial?(a==='x'?standard.measures[0]:standard.measures[1]):oldC);opts(a+'m',['Enligt variabel']);m.disabled=true}
  else{opts(a+'c',income.components,initial?(a==='x'?'löneinkomst':'nettoinkomst'):oldC);opts(a+'m',income.measures,oldM==='Enligt variabel'||!oldM?'Medelvärde för samtliga, tkr':oldM);m.disabled=false}
- if(a==='y'){
+ {
  const count='Antal personer totalt';
  if(!isStandard&&!isQuartiles){
  const option=new Option(count,count);c.append(option);
@@ -491,16 +491,16 @@ function configure(a,initial=false){
  }
  if(oldC===count)c.value=count;
  for(const o of c.options)if(o.value===count)o.style.backgroundColor='#e5f3e5';
- updatePersonCountStyle();
+ updatePersonCountStyle(a);
  }
  // Sex also controls the income variables in the correlation matrix.
  $('sex').disabled=false;
 }
-function updatePersonCountStyle(){
- const c=$('yc'),m=$('ym');if(!c||!m)return;
+function updatePersonCountStyle(a){
+ const c=$(a+'c'),m=$(a+'m');if(!c||!m)return;
  const count=c.value==='Antal personer totalt';
  c.style.backgroundColor=count?'#e5f3e5':'';
- if($('ys').value==='income'){
+ if($(a+'s').value==='income'){
  if(count){if(![...m.options].some(o=>o.value==='Enligt variabel'))m.append(new Option('Enligt variabel','Enligt variabel'));m.value='Enligt variabel';m.disabled=true}
  else{if(m.value==='Enligt variabel')m.value='Medelvärde för samtliga, tkr';for(const o of [...m.options])if(o.value==='Enligt variabel')o.remove();m.disabled=false;}
  }
@@ -520,7 +520,7 @@ async function axis(a,year,sex){
  return {values,title:c+' · '+age,source:'TAB6685',group:age}
  }
  const rows=await load('data/'+encodeURIComponent(year+'-'+sex)+'.json');
- const isCount=a==='y'&&c==='Antal personer totalt';
+ const isCount=c==='Antal personer totalt';
  const idx=isCount?incomeIndex('nettoinkomst','Antal personer totalt'):incomeIndex(c,m);for(const [code,row] of Object.entries(rows)){if(Number.isFinite(row[idx]))values.set(code,row[idx])}
  return {values,title:isCount?c+' · '+sex:c+' · '+m+' · '+sex,source:'TAB6683',group:sex}
 }
@@ -661,10 +661,10 @@ if($('export'))$('export').onclick=async()=>{try{await ensurePapa();const url=UR
  const [metadata]=await Promise.all([Promise.all(['manifest.json','standard-manifest.json','quartiles-manifest.json','names-2018.json','names-2025.json','reference-groups.json'].map(p=>load('data/'+p))),plotLibrary]);
  [income,standard,quartiles,names['2018'],names['2025'],referenceGroups]=metadata;
  opts('year',income.years.filter(y=>standard.years.includes(y)&&quartiles.years.includes(y)).reverse());opts('sex',income.sexes,'totalt');const mun=new Map();for(const lookup of Object.values(names))for(const [code,entry] of Object.entries(lookup)){const id=code.slice(0,4);mun.set(id,entry[1])}
- municipalities=[...mun].map(([value,name])=>({value,name,label:name+' ('+value+')'})).sort((a,b)=>a.name.localeCompare(b.name,'sv'));
+ municipalities=[...mun].map(([value,name])=>({value,name,label:name})).sort((a,b)=>a.name.localeCompare(b.name,'sv'));
  opts('focus',municipalities,'2580');closeMunicipality();
  for(const a of standalone?['x']:['x','y']){opts(a+'s',dedicated?[{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]:[{value:'income',label:'Inkomststruktur'},{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]);if(quartilePage)$(a+'s').value='quartiles';if(standalone)$(a+'s').value='standard';configure(a,true)}
- for(const el of document.querySelectorAll('select:not(#tableScope):not(#histAxis):not(#rankAxis):not(#rankOrder):not(#boxAxis):not(#ageMeasure):not(#corrMeasure):not(#corrAge):not(#corrScope):not(#timeAxis):not(#mapAxis):not(#mapScope):not(#quartileOrder)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);if(el.id==='yc')updatePersonCountStyle();if(el.id==='focus')closeMunicipality();render()};
+ for(const el of document.querySelectorAll('select:not(#tableScope):not(#histAxis):not(#rankAxis):not(#rankOrder):not(#boxAxis):not(#ageMeasure):not(#corrMeasure):not(#corrAge):not(#corrScope):not(#timeAxis):not(#mapAxis):not(#mapScope):not(#quartileOrder)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);if(el.id==='xc'||el.id==='yc')updatePersonCountStyle(el.id[0]);if(el.id==='focus')closeMunicipality();render()};
  if(standalone){if(standalone==='time')$('timeRun').onclick=renderTime;else{$('mapScope').onchange=renderMap;$('mapRun').onclick=renderMap;$('mapFullDetail').onchange=renderMap;}ready=true;await render();return;}
  for(const id of ['histAxis','rankAxis','rankOrder'])$(id).onchange=()=>activateChartGroup('distribution');
  for(const id of ['boxAxis','ageMeasure'])if($(id))$(id).onchange=()=>activateChartGroup('extra');
