@@ -140,6 +140,9 @@ jobs:
         run: curl --fail --location --show-error --retry 2 --max-time 600 -o quartiles.zip 'https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/TAB6684_sv.zip'
       - if: steps.mode.outputs.full == 'true'
         run: python -u scripts/build_quartiles.py quartiles.zip site/data
+      - name: Build versioned demographic statistics
+        if: steps.mode.outputs.full == 'true' || steps.snapshot.outputs.source == 'bootstrap'
+        run: python -u scripts/build_demographic.py site/data
       - name: Download verified DeSO boundaries
         if: steps.mode.outputs.full == 'true'
         run: |
