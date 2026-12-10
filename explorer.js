@@ -554,10 +554,10 @@ const filterKey=(...ids)=>JSON.stringify(ids.map(id=>$(id)?.value??null));
 const axisFilterKey=a=>filterKey('year',a+'s',a+'c',a+'m',a+'a',$(a+'s').value==='income'?'sex':null);
 async function chartGroup(name,key,work){
  const previous=chartStates.get(name);
- if(previous?.done&&previous.key===key)return;
+ if(previous?.key===key){if(previous.done)return;if(previous.pending)return previous.pending;}
  const state={key,done:false};chartStates.set(name,state);
- try{const ok=await work();if(chartStates.get(name)===state&&ok!==false)state.done=true}
- catch(e){if(chartStates.get(name)===state)chartStates.delete(name);throw e}
+ state.pending=(async()=>{try{const ok=await work();if(chartStates.get(name)===state&&ok!==false)state.done=true}
+ catch(e){if(chartStates.get(name)===state)chartStates.delete(name);throw e}finally{state.pending=null}})();return state.pending;
 }
 function invalidatePendingCharts(){
  for(const [name,state] of chartStates)if(!state.done)chartStates.delete(name);
