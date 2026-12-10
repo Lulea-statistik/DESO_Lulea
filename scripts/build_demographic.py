@@ -1,4 +1,4 @@
-import gzip, hashlib, json, re, sys, time, urllib.parse, urllib.request
+import gzip, hashlib, json, re, sys, time, urllib.parse, urllib.request, shutil
 from pathlib import Path
 from itertools import product
 from collections import Counter
@@ -47,34 +47,48 @@ for topic,(table,cat,expected) in TABLES.items():
     assert set(sexmap)==(set(SEXES) if topic!="household" else {"totalt"})
     metadata[topic]={"table":table,"cat":cat,"cats":cats,"labels":labels,"total":total[0],"years":years,"versions":versions,"sexmap":sexmap,"content":codes(dims["ContentsCode"]),"ids":ids}
     print(topic,years,labels,flush=True)
-def fetch(topic,year,sex):
-    m=metadata[topic];version="2018" if int(year)<=2023 else "2025"
-    regions=m["versions"][version];rows={};downloaded=0
-    # Limit both request length and number of cells; GET format verified in PR60.
+def fetch_version(topic,version):
+    m=metadata[topic];regions=m["versions"][version]
+    years=[y for y in m["years"] if ("2018" if int(y)<=2023 else "2025")==version]
+    sexes=list(m["sexmap"]);packs={(y,g):{} for y in years for g in sexes}
+    downloaded=0
+    # Group years and sexes, staying below 150,000 cells and conservative GET URL length.
+    reverse={v:k for k,v in m["sexmap"].items()}
     for offset in range(0,len(regions),250):
         batch=regions[offset:offset+250]
-        query={"Region":batch,m["cat"]:m["cats"],"ContentsCode":m["content"],"Tid":[year]}
-        if topic!="household":query["Kon"]=[m["sexmap"][sex]]
-        params={"lang":"sv","outputFormat":"json-stat2",**{"valueCodes["+k+"]":",".join(v) for k,v in query.items()}}
-        data,size=get(BASE+m["table"]+"/data?"+urllib.parse.urlencode(params));downloaded+=size
-        order=data["id"];dims=data["dimension"];values=data["value"]
-        assert set(order)==set(query)
-        for k in order:assert set(codes(dims[k]))==set(query[k]),(topic,year,sex,k)
-        combinations=product(*(codes(dims[k]) for k in order))
-        for i,comb in enumerate(combinations):
-            record=dict(zip(order,comb));code=record["Region"][:9]
-            value=values.get(str(i)) if isinstance(values,dict) else values[i]
-            assert value is None or (type(value) in (int,float) and value>=0 and int(value)==value),(topic,record,value)
-            idx=m["cats"].index(record[m["cat"]])
-            row=rows.setdefault(code,{})
-            assert idx not in row
-            row[idx]=None if value is None else int(value)
-    assert set(rows)==names[version]
-    assert all(len(row)==len(m["cats"]) for row in rows.values())
-    return {k:[row[i] for i in range(len(m["cats"]))] for k,row in rows.items()},downloaded
+        year_chunk=max(1,120000//(len(batch)*len(m["cats"])*len(sexes)))
+        for yoff in range(0,len(years),year_chunk):
+            ys=years[yoff:yoff+year_chunk]
+            query={"Region":batch,m["cat"]:m["cats"],"ContentsCode":m["content"],"Tid":ys}
+            if topic!="household":query["Kon"]=list(reverse)
+            params={"lang":"sv","outputFormat":"json-stat2",**{"valueCodes["+k+"]":",".join(v) for k,v in query.items()}}
+            data,size=get(BASE+m["table"]+"/data?"+urllib.parse.urlencode(params));downloaded+=size
+            order=data["id"];dims=data["dimension"];values=data["value"]
+            assert set(order)==set(query)
+            for k in order:assert set(codes(dims[k]))==set(query[k]),(topic,version,k)
+            for i,comb in enumerate(product(*(codes(dims[k]) for k in order))):
+                record=dict(zip(order,comb));code=record["Region"][:9]
+                value=values.get(str(i)) if isinstance(values,dict) else values[i]
+                assert value is None or (type(value) in (int,float) and value>=0 and int(value)==value),(topic,record,value)
+                idx=m["cats"].index(record[m["cat"]])
+                key=(record["Tid"],reverse[record["Kon"]] if topic!="household" else "totalt")
+                row=packs[key].setdefault(code,[None]*len(m["cats"]))
+                row[idx]=None if value is None else int(value)
+            print(topic,version,offset,len(regions),ys,flush=True)
+    for key,rows in packs.items():
+        assert set(rows)==names[version],(topic,key,len(rows))
+        # Staging files are outside published directory.
+        (STAGE/(topic+"-"+key[0]+"-"+key[1]+".json")).write_text(json.dumps(rows,ensure_ascii=False,separators=(",",":")))
+    return downloaded
+STAGE=ROOT.parent/"demographic-staging";STAGE.mkdir(exist_ok=True)
+transfer={}
+for topic in TABLES:
+    transfer[topic]=sum(fetch_version(topic,v) for v in ("2018","2025"))
+def fetch(topic,year,sex):
+    return json.loads((STAGE/(topic+"-"+year+"-"+sex+".json")).read_text()),0
 # Build packages by year/sex, storing three source-total overrides only when
 # different from age total, including explicit null; absent override means exact equality.
-manifest={"format":"demographic-v1","years":sorted(set().union(*(set(m["years"]) for m in metadata.values()))),"sexes":SEXES,"sources":{},"packages":{},"total_comparison":{},"geography":{"through_2023":"2018","from_2024":"2025"},"policy":"Published counts retained exactly. Shares computed on demand from source-specific published total; null or zero denominator yields null. No reconstruction of CKM totals."}
+manifest={"format":"demographic-v1","years":sorted(set().union(*(set(m["years"]) for m in metadata.values()))),"sexes":SEXES,"sources":{},"packages":{},"total_comparison":{},"geography":{"through_2023":"2018","from_2024":"2025"},"api_download_bytes":transfer,"policy":"Published counts retained exactly. Shares computed on demand from source-specific published total; null or zero denominator yields null. No reconstruction of CKM totals."}
 for topic,m in metadata.items():
     manifest["sources"][topic]={"table":m["table"],"categories":m["labels"],"total_index":m["total"],"years":m["years"],"sexes":list(m["sexmap"])}
 for year in manifest["years"]:
@@ -112,4 +126,5 @@ for year in manifest["years"]:
         manifest["packages"][key]={**dump(ROOT/(key+".json"),rows),"download_bytes":size,"areas":len(rows)}
         print(key,manifest["packages"][key],flush=True)
 (ROOT/"demographic-manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2))
+shutil.rmtree(STAGE)
 print("Demographic build complete",len(manifest["packages"]), "packages",flush=True)
