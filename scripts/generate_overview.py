@@ -11,9 +11,12 @@ assert meta["source_epsg"]==3006 and meta["geojson_epsg"]==4326
 dest=geo/"overview";dest.mkdir(exist_ok=True)
 target=dest/"sweden-2025.bin"
 target.unlink(missing_ok=True)
-features=[]
+features=[];county_bounds={}
 for county in meta["counties"]:
-    features.extend(json.loads((geo/f"deso-2025-{county}.json").read_text())["features"])
+    group=json.loads((geo/f"deso-2025-{county}.json").read_text())["features"]
+    bounds=[shape(f["geometry"]).bounds for f in group]
+    county_bounds[county]=[min(b[0] for b in bounds),min(b[1] for b in bounds),max(b[2] for b in bounds),max(b[3] for b in bounds)]
+    features.extend(group)
 assert len(features)==len({f["properties"]["desokod"] for f in features})==6160
 forward=Transformer.from_crs(4326,3006,always_xy=True).transform
 inverse=Transformer.from_crs(3006,4326,always_xy=True).transform
@@ -31,6 +34,6 @@ projected=[transform(inverse,g) for g in overview]
 assert all(g.is_valid and not g.is_empty for g in projected)
 encoded=gzip.compress(json.dumps({"type":"FeatureCollection","features":[{"type":"Feature","properties":f["properties"],"geometry":mapping(g)} for f,g in zip(features,projected)]},separators=(",",":")).encode(),compresslevel=9,mtime=0)
 target.write_bytes(encoded)
-report={"count":6160,"source_epsg":3006,"geojson_epsg":4326,"tolerance_m":25,"boundary_simplified":False,"max_area_error_pct":area_error,"max_shape_error_pct":shape_error,"gzip_bytes":len(encoded)}
+report={"county_bounds":county_bounds,"count":6160,"source_epsg":3006,"geojson_epsg":4326,"tolerance_m":25,"boundary_simplified":False,"max_area_error_pct":area_error,"max_shape_error_pct":shape_error,"gzip_bytes":len(encoded)}
 (dest/"quality.json").write_text(json.dumps(report,indent=2))
 print("Verified national overview",json.dumps(report),flush=True)
