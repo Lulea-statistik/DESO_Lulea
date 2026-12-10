@@ -285,6 +285,23 @@ function pairCorrelation(a,b){
  return {n,r:n>=3&&xx>0&&yy>0?Math.max(-1,Math.min(1,xy/Math.sqrt(xx*yy))):null};
 }
 let corrSeq=0;
+let corrSelectedPair=null;
+async function drawCorrelationPair(vars,xName,yName,year,selected,scope,token,measure,age,sex,scroll=false){
+ if(token!==corrSeq)return;
+ const x=vars.find(v=>v.name===xName),y=vars.find(v=>v.name===yName);if(!x||!y)return;
+ corrSelectedPair=[xName,yName];
+ const lookup=names[year>='2024'?'2025':'2018'];
+ const groups=[[],[]];
+ for(const [code,v] of x.values)if(y.values.has(code))groups[Number(code.startsWith(selected))].push({code,x:v,y:y.values.get(code)});
+ const result=pairCorrelation(x.values,y.values);
+ const label=v=>income.components.includes(v)?v+' · '+measure+' · '+sex:v.startsWith('Inkomstfördelning: ')?v:v+' · '+age+' (%)';
+ $('corrPairTitle').textContent='Valt samband – '+year;
+ $('corrPairInfo').textContent=referenceLabel(scope,selected)+' · Pearson r = '+(result.r===null?'ej definierad':fmt(result.r))+' · |r| = '+(result.r===null?'ej definierad':fmt(Math.abs(result.r)))+' · n = '+result.n;
+ $('corrPairSection').hidden=false;
+ const traces=groups.map((g,i)=>({type:'scattergl',mode:'markers',name:i?(municipalities.find(m=>m.value===selected)?.name||selected):referenceLabel(scope,selected,true),x:g.map(p=>p.x),y:g.map(p=>p.y),customdata:g.map(p=>[lookup[p.code]?.[0]||p.code,lookup[p.code]?.[1]||'',p.code]),hovertemplate:'%{customdata[0]} (RegSO)<br>%{customdata[1]} · %{customdata[2]}<br>X: %{x}<br>Y: %{y}<extra></extra>',marker:{color:i?'#2563eb':'#9ca3af',size:i?9:5,opacity:i?.95:.4}})).filter(t=>t.x.length);
+ await Plotly.react('corrPairPlot',traces,{xaxis:{title:label(xName),automargin:true},yaxis:{title:label(yName),automargin:true},margin:{l:100,r:25,t:20,b:100},legend:{orientation:'h'}},{responsive:true,displaylogo:false});
+ if(scroll&&token===corrSeq)$('corrPairSection').scrollIntoView({block:'start',behavior:'smooth'});
+}
 async function renderCorrelation(){
  const token=++corrSeq,year=$('year').value,sex=$('sex').value,selected=$('focus').value,comparison=$('comparison').value;
  const scope=$('corrScope').value==='local'?'local':comparison;
@@ -308,17 +325,22 @@ async function renderCorrelation(){
  const layoutFor=labels=>({height:Math.max(500,labels.length*31+300),margin:{l:290,r:65,t:20,b:300},xaxis:{tickangle:-60,automargin:true},yaxis:{autorange:'reversed',automargin:true}});
  const draw=async(id,indices)=>{
  const names=indices.map(i=>labels[i]);
- const values=indices.map(i=>indices.map(j=>z[i][j]));
+ const absolute=$('corrMode').value==='absolute';
+ const signed=indices.map(i=>indices.map(j=>z[i][j]));
+ const values=signed.map(row=>row.map(v=>absolute&&v!==null?Math.abs(v):v));
  const ns=indices.map(i=>indices.map(j=>counts[i][j]));
- const common={type:'heatmap',x:names,y:names,customdata:ns,zmin:-1,zmax:1,colorscale:[[0,'#b91c1c'],[.5,'#ffffff'],[1,'#2563eb']],hoverongaps:false,hovertemplate:'%{y} × %{x}<br>r: %{z:.3f}<br>n: %{customdata}<extra></extra>'};
+ const common={type:'heatmap',x:names,y:names,customdata:ns,text:signed.map(row=>row.map(v=>v===null?'':v.toFixed(3))),zmin:absolute?0:-1,zmax:1,colorscale:absolute?[[0,'#ffffff'],[1,'#2563eb']]:[[0,'#b91c1c'],[.5,'#ffffff'],[1,'#2563eb']],hoverongaps:false,hovertemplate:'%{y} × %{x}<br>r: %{text}<br>'+(absolute?'|r|: %{z:.3f}<br>':'')+'n: %{customdata}<extra></extra>'};
  // With reversed Y, row 0 is visually at the top. j>i is upper right.
  const lower=values.map((row,i)=>row.map((v,j)=>j<=i?v:null));
  const upper=values.map((row,i)=>row.map((v,j)=>j>i?v:null));
- await Plotly.react(id,[{...common,z:lower,opacity:1,showscale:true,colorbar:{title:'Pearson r'}},{...common,z:upper,opacity:.3,showscale:false}],layoutFor(names),{responsive:true,displaylogo:false});
+ await Plotly.react(id,[{...common,z:lower,opacity:1,showscale:true,colorbar:{title:absolute?'|Pearson r|':'Pearson r'}},{...common,z:upper,opacity:.3,showscale:false}],layoutFor(names),{responsive:true,displaylogo:false});
+ const gd=$(id);if(gd._corrClick)gd.removeListener('plotly_click',gd._corrClick);
+ gd._corrClick=e=>{const p=e.points?.[0];if(p&&Number.isFinite(p.z))drawCorrelationPair(vars,p.x,p.y,year,selected,scope,token,measure,age,sex,true).catch(err=>{$('corrPairInfo').textContent=err.message})};gd.on('plotly_click',gd._corrClick);
  };
  if(standalone==='correlation'){
  const groups=[['corrIncomePlot',0,income.components.length],['corrStandardPlot',income.components.length,income.components.length+2],['corrQuartilePlot',income.components.length+2,vars.length],['corrPlot',0,vars.length]];
  for(const [id,lo,hi] of groups){if(token!==corrSeq)return false;await draw(id,Array.from({length:hi-lo},(_,i)=>lo+i));}
+ if(corrSelectedPair&&token===corrSeq)await drawCorrelationPair(vars,...corrSelectedPair,year,selected,scope,token,measure,age,sex);
  }else{
  // Retain original single-matrix data structure on the legacy pages for compatibility.
  await Plotly.react('corrPlot',[{type:'heatmap',x:labels,y:labels,z,customdata:counts,zmin:-1,zmax:1,colorscale:[[0,'#b91c1c'],[.5,'#ffffff'],[1,'#2563eb']],hoverongaps:false,hovertemplate:'%{y} × %{x}<br>r: %{z:.3f}<br>n: %{customdata}<extra></extra>',colorbar:{title:'Pearson r'}}],layoutFor(labels),{responsive:true,displaylogo:false});
@@ -683,7 +705,7 @@ if($('export'))$('export').onclick=async()=>{try{await ensurePapa();const url=UR
  opts('focus',municipalities,'2580');closeMunicipality();
  if(standalone==='correlation'){
  opts('corrMeasure',income.measures,'Medelvärde för samtliga, tkr');opts('corrAge',standard.ages,'totalt ålder');
- for(const id of ['year','sex','focus','comparison','corrMeasure','corrAge','corrScope'])$(id).onchange=()=>{if(id==='focus')closeMunicipality();render()};
+ for(const id of ['year','sex','focus','comparison','corrMeasure','corrAge','corrScope','corrMode'])$(id).onchange=()=>{if(id==='focus')closeMunicipality();render()};
  ready=true;await render();return;
  }
  for(const a of standalone?['x']:['x','y']){opts(a+'s',dedicated?[{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]:[{value:'income',label:'Inkomststruktur'},{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]);if(quartilePage)$(a+'s').value='quartiles';if(standalone)$(a+'s').value='standard';configure(a,true)}
