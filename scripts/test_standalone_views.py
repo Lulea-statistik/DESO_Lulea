@@ -139,13 +139,14 @@ with sync_playwright() as p:
             page.locator("#sex").select_option(gender)
             if filename=="tidsutveckling.html":
                 expect(page.locator("#timeTitle")).to_contain_text(gender,timeout=120000)
+                expect(page.locator("#timeRun")).to_be_enabled(timeout=120000)
                 expect(page.locator("#timeInfo")).to_contain_text("Median och kvartilintervall",timeout=120000)
                 traces=page.evaluate("()=>document.getElementById('timePlot').data")
-                actual={str(y):v for t in traces if t.get("name")=="Luleå" for y,v in zip(t["x"],t["y"])}
+                actual={str(y):v for t in traces if t.get("name")=="Luleå" and t.get("mode")=="lines+markers" for y,v in zip(t["x"],t["y"])}
                 import statistics
                 for year in manifest["years"]:
                     vals=[row[idx] for k,row in read(f"{year}-{gender}.json").items() if k.startswith("2580") and row[idx] is not None]
-                    assert math.isclose(actual[str(year)],statistics.median(vals),rel_tol=1e-9,abs_tol=1e-9)
+                    assert math.isclose(actual[str(year)],statistics.median(vals),rel_tol=1e-9,abs_tol=1e-9),(gender,year,actual[str(year)],statistics.median(vals))
                 observed.append(actual)
             else:
                 expect(page.locator("#mapRun")).to_be_enabled(timeout=120000)
