@@ -17,6 +17,7 @@ with sync_playwright() as p:
         page.on("response",lambda r: failed.append(f"{r.status} {r.url}") if r.status>=400 else None)
         start=time.monotonic()
         def plot(id):
+            page.locator("#"+id).scroll_into_view_if_needed()
             page.wait_for_function("(id)=>document.getElementById(id)?.data?.length>0",arg=id,timeout=90000)
         def select(id,value):
             page.locator("#"+id).select_option(value)
