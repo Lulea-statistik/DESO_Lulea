@@ -107,6 +107,80 @@ with sync_playwright() as p:
     page.wait_for_function("()=>document.getElementById('corrGeoDiff').data?.[0]?.customdata?.[0]?.[0]?.[3]<1000",timeout=90000)
     geographic_check("county",True)
     print("Geographic correlation comparison verified: disjoint samples, signed and absolute differences, missing values and counts",flush=True)
+    # Historical analysis: independent annual coefficients and endpoint matrices.
+    page.locator("#corrGeoEnabled").uncheck()
+    page.locator("#corrGeoReference").select_option("all")
+    page.locator("#corrMode").select_option("signed")
+    expect(page.locator("#corrHistoryFrom")).to_have_value("2011")
+    expect(page.locator("#corrHistoryTo")).to_have_value("2023")
+    xname=standard["measures"][0].replace(", procent","")
+    yname=standard["measures"][1].replace(", procent","")
+    page.locator("#corrHistoryX").select_option(xname)
+    page.locator("#corrHistoryY").select_option(yname)
+    page.locator("#corrHistoryRun").click()
+    expect(page.locator("#corrHistoryInfo")).to_contain_text("jämförbara unika variabelpar",timeout=120000)
+    def independent_corr(x,y):
+        keys=sorted(x.keys()&y.keys());xx=[x[k] for k in keys];yy=[y[k] for k in keys]
+        return (statistics.correlation(xx,yy) if len(keys)>=3 and min(xx)!=max(xx) and min(yy)!=max(yy) else None,len(keys))
+    def equal(v,w):
+        assert v is None if w is None else v is not None and math.isclose(v,w,rel_tol=1e-9,abs_tol=1e-9),(v,w)
+    series=page.evaluate("()=>document.getElementById('corrHistoryPlot').data")
+    assert len(series)==4
+    idx=standard["ages"].index(age)*3
+    for key in ("local","other"):
+        seen=set()
+        for trace in series:
+            if trace["legendgroup"]!=key:continue
+            assert not (min(trace["x"])<2024<=max(trace["x"]))
+            for year_i,v,details in zip(trace["x"],trace["y"],trace["customdata"]):
+                pack=read(f"standard-{year_i}.json")
+                subset={k:row for k,row in pack.items() if k.startswith("2580")== (key=="local")}
+                x={k:row[idx] for k,row in subset.items() if row[idx] is not None}
+                y={k:row[idx+1] for k,row in subset.items() if row[idx+1] is not None}
+                expected,n=independent_corr(x,y)
+                equal(v,expected);equal(details[0],expected);assert details[1]==n
+                seen.add(str(year_i))
+        assert seen==set(income["years"])
+    def endpoint(year):
+        rows=read(f"{year}-{sex}.json");std=read(f"standard-{year}.json");qr=read(f"quartiles-{year}.json")
+        def col(data,i):return {k:v[i] for k,v in data.items() if k.startswith("2580") and v[i] is not None}
+        return [col(rows,i*len(income["measures"])+income["measures"].index(measure)) for i in range(len(income["components"]))]+[col(std,idx+i) for i in range(2)]+[col(qr,i) for i in range(len(quartiles["measures"]))]
+    def endpoint_check(from_year,to_year,absolute):
+        a,b=endpoint(from_year),endpoint(to_year)
+        plots=[page.evaluate("(id)=>document.getElementById(id).data",id) for id in ("corrHistoryStart","corrHistoryEnd","corrHistoryDiff")]
+        labels=plots[0][0]["x"]
+        rankings={}
+        for i in range(len(a)):
+            for j in range(len(a)):
+                v,nv=independent_corr(a[i],a[j]);w,nw=independent_corr(b[i],b[j])
+                vv=abs(v) if absolute and v is not None else v
+                ww=abs(w) if absolute and w is not None else w
+                values=[vv,ww,None if vv is None or ww is None else ww-vv]
+                for traceset,expected in zip(plots,values):
+                    active,masked=traceset if j<=i else traceset[::-1]
+                    assert active["opacity"]== (1 if j<=i else .3)
+                    assert masked["z"][i][j] is None
+                    assert active["customdata"][i][j][2:]==[nv,nw]
+                    equal(active["z"][i][j],expected)
+                if i<j and v is not None and w is not None:
+                    rankings[labels[i]+" × "+labels[j]]=abs(w)-abs(v)
+        for id,sign in (("corrHistoryUp",1),("corrHistoryDown",-1)):
+            trace=page.evaluate("(id)=>document.getElementById(id).data[0]",id)
+            expected=sorted((v for v in rankings.values() if sign*v>0),reverse=sign>0)[:10]
+            assert len(trace["x"])==len(expected)
+            assert len(set(trace["y"]))==len(expected)
+            for name,v,w in zip(trace["y"],trace["x"],expected):
+                equal(v,w);equal(v,rankings[name])
+    endpoint_check("2011","2023",False)
+    page.locator("#corrHistoryTo").select_option("2024")
+    page.locator("#corrMode").select_option("absolute")
+    page.locator("#corrHistoryRun").click()
+    expect(page.locator("#corrHistoryInfo")).to_contain_text("Varning: DeSO-indelningen",timeout=120000)
+    endpoint_check("2011","2024",True)
+    page.locator("#corrHistoryFrom").select_option("2024")
+    page.locator("#corrHistoryRun").click()
+    expect(page.locator("#corrHistoryInfo")).to_contain_text("Slutåret måste vara senare")
+    print("Correlation history verified: annual r/n, disjoint populations, geography break, endpoint matrices and unique top-ten changes",flush=True)
     assert not errors,errors
     print("Four standalone correlation matrices: exact Pearson r, n, upper-right opacity and local scope verified",flush=True)
     browser.close()
