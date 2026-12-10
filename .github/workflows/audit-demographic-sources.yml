@@ -23,6 +23,7 @@ jobs:
           python-version: '3.12'
       - run: python -u scripts/audit_demographic_sources.py
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: demographic-source-audit
-          path: demographic-audit/report.json
+          path: demographic-audit/
