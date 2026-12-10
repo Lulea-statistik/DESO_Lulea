@@ -242,7 +242,7 @@ async function renderTime(){
  const label=municipalities.find(v=>v.value===selected)?.name||selected;
  const other=referenceLabel(comparison,selected,true);
  const results=[[],[]];
- $('timeRun').disabled=true;$('timeTitle').textContent='Tidsutveckling – '+title;
+ $('timeRun').disabled=true;$('timeInfo').textContent='Läser årsdata…';$('timeTitle').textContent='Tidsutveckling – '+title;
  try{
  // Bounded parallel downloads; retain only the selected column for each year.
  const idx=src==='quartiles'?quartiles.measures.indexOf(c):src==='standard'?standard.ages.indexOf(age)*3+standard.measures.indexOf(c):isCount?incomeIndex('nettoinkomst','Antal personer totalt'):incomeIndex(c,m);
