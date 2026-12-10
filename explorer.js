@@ -448,7 +448,7 @@ async function renderCorrelation(){
  const lower=values.map((row,i)=>row.map((v,j)=>j<=i?v:null));
  const upper=values.map((row,i)=>row.map((v,j)=>j>i?v:null));
  await Plotly.react(id,[{...common,z:lower,opacity:1,showscale:true,colorbar:{title:absolute?'|Pearson r|':'Pearson r'}},{...common,z:upper,opacity:.3,showscale:false}],layoutFor(names),{responsive:true,displaylogo:false});
- const gd=$(id);if(gd._corrClick)gd.removeListener('plotly_click',gd._corrClick);
+ const gd=$(id);gd.dataset.sex=sex;if(gd._corrClick)gd.removeListener('plotly_click',gd._corrClick);
  gd._corrClick=e=>{const p=e.points?.[0];if(p&&Number.isFinite(p.z))drawCorrelationPair(vars,p.x,p.y,year,selected,scope,token,measure,age,sex,true).catch(err=>{$('corrPairInfo').textContent=err.message})};gd.on('plotly_click',gd._corrClick);
  };
  if(standalone==='correlation'){
