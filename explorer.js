@@ -489,6 +489,7 @@ function configure(a,initial=false){
  if(oldM===count)m.value='Medelvärde för samtliga, tkr';
  for(const o of [...m.options])if(o.value===count)o.remove();
  }
+ if(oldC===count)c.value=count;
  for(const o of c.options)if(o.value===count)o.style.backgroundColor='#e5f3e5';
  updatePersonCountStyle();
  }
@@ -500,8 +501,8 @@ function updatePersonCountStyle(){
  const count=c.value==='Antal personer totalt';
  c.style.backgroundColor=count?'#e5f3e5':'';
  if($('ys').value==='income'){
- if(count){m.value='Medelvärde för samtliga, tkr';m.disabled=true}
- else m.disabled=false;
+ if(count){if(![...m.options].some(o=>o.value==='Enligt variabel'))m.append(new Option('Enligt variabel','Enligt variabel'));m.value='Enligt variabel';m.disabled=true}
+ else{if(m.value==='Enligt variabel')m.value='Medelvärde för samtliga, tkr';for(const o of [...m.options])if(o.value==='Enligt variabel')o.remove();m.disabled=false;}
  }
 }
 async function axis(a,year,sex){
