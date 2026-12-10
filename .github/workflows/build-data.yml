@@ -161,6 +161,10 @@ jobs:
           python -u scripts/compress_geodata.py site
           node --check site/explorer.js
           du -sh site
+      - name: Generate verified national overview
+        run: |
+          pip install 'shapely>=2.1,<2.2'
+          python -u scripts/generate_overview.py site
       - name: Install Chromium browser tests
         run: |
           pip install playwright==1.51.0

@@ -65,7 +65,9 @@ function invalidateMap(){
 async function renderMap(){
  const token=++mapSeq,year=$('year').value,sex=$('sex').value,selected=$('focus').value,scope=$('mapScope').value,a=$('mapAxis').value;
  const version=Number(year)>=2024?'2025':'2018';
- const geometryKey=version+'-'+scope+'-'+(scope==='all'?'all':scope==='county'?selected.slice(0,2):selected);
+ const overview=standalone==='map'&&scope==='all'&&version==='2025'&&!$('mapFullDetail').checked;
+ if($('mapFullDetail'))$('mapFullDetail').disabled=scope!=='all'||version!=='2025';
+ const geometryKey=version+'-'+scope+'-'+(overview?'overview-':'')+(scope==='all'?'all':scope==='county'?selected.slice(0,2):selected);
  const reuse=mapLayer!==null&&mapGeometryKey===geometryKey&&mapFeatures!==null;
  const wasVisible=reuse&&mapInstance.hasLayer(mapLayer);
  mapAbort?.abort();const controller=new AbortController();mapAbort=controller;
@@ -77,7 +79,14 @@ async function renderMap(){
  if(token!==mapSeq)return;
  const counties=scope==='all'?manifest[version].counties:[scope==='local'?selected:selected.slice(0,2)];
  const features=reuse?mapFeatures:[];
- if(!reuse){
+ if(!reuse&&overview){
+ const response=await fetch('geo/overview/sweden-2025.bin',{signal:controller.signal});
+ if(!response.ok)throw Error('Översiktskartan saknas. Välj full detalj för att visa originalgeometrier.');
+ const data=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
+ if(token!==mapSeq)return;
+ if(data.features.length!==6160)throw Error('Ofullständig översiktskarta');
+ features.push(...data.features);
+ }else if(!reuse){
  // Fetch up to six county packages concurrently; preserve manifest order and exact geometry.
  const ordered=Array(counties.length);let next=0,completed=0;
  const workers=Array.from({length:Math.min(6,counties.length)},async()=>{
@@ -129,7 +138,7 @@ async function renderMap(){
  if(valid.length){if(width===0)addLegend(mapColors[2],fmt(lo));else for(let i=0;i<5;i++)addLegend(mapColors[i],fmt(lo+i*width)+' – '+fmt(i===4?hi:lo+(i+1)*width))}
  addLegend('#b7bdc5','Saknat värde');
  $('mapTitle').textContent='Geografisk fördelning – '+stat.title+' ('+year+')';
- $('mapInfo').textContent=features.length.toLocaleString('sv-SE')+' DeSO · '+valid.length.toLocaleString('sv-SE')+' med giltigt värde · DeSO '+version;
+ $('mapInfo').textContent=features.length.toLocaleString('sv-SE')+' DeSO · '+valid.length.toLocaleString('sv-SE')+' med giltigt värde · DeSO '+version+(overview?' · Översiktsgeometri (25 m, bevarad yttergräns)':' · Fullständig geometri');
  }catch(e){controller.abort();if(token===mapSeq){if(mapLayer&&mapInstance.hasLayer(mapLayer))mapLayer.remove();$('mapInfo').textContent=e.message}}
  finally{if(token===mapSeq)$('mapRun').disabled=false}
 }
@@ -524,7 +533,7 @@ if($('export'))$('export').onclick=async()=>{try{await ensurePapa();const url=UR
  opts('focus',municipalities,'2580');closeMunicipality();
  for(const a of standalone?['x']:['x','y']){opts(a+'s',dedicated?[{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]:[{value:'income',label:'Inkomststruktur'},{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]);if(quartilePage)$(a+'s').value='quartiles';if(standalone)$(a+'s').value='standard';configure(a,true)}
  for(const el of document.querySelectorAll('select:not(#tableScope):not(#histAxis):not(#rankAxis):not(#rankOrder):not(#boxAxis):not(#ageMeasure):not(#corrMeasure):not(#corrAge):not(#corrScope):not(#timeAxis):not(#mapAxis):not(#mapScope):not(#quartileOrder)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);if(el.id==='focus')closeMunicipality();render()};
- if(standalone){if(standalone==='time')$('timeRun').onclick=renderTime;else{$('mapScope').onchange=renderMap;$('mapRun').onclick=renderMap;}ready=true;await render();return;}
+ if(standalone){if(standalone==='time')$('timeRun').onclick=renderTime;else{$('mapScope').onchange=renderMap;$('mapRun').onclick=renderMap;$('mapFullDetail').onchange=renderMap;}ready=true;await render();return;}
  for(const id of ['histAxis','rankAxis','rankOrder'])$(id).onchange=()=>refreshDistributions().catch(e=>{$('rankInfo').textContent=e.message});
  for(const id of ['boxAxis','ageMeasure'])if($(id))$(id).onchange=()=>refreshExtra().catch(e=>{$('status').textContent=e.message});
  opts('corrMeasure',income.measures,'Medelvärde för samtliga, tkr');opts('corrAge',standard.ages,'totalt ålder');for(const id of ['corrMeasure','corrAge','corrScope'])$(id).onchange=refreshCorrelation;
