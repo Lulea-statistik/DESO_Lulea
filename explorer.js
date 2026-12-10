@@ -104,6 +104,7 @@ async function loadCounty(version,county,signal){
  $('mapDetailInfo').textContent='Fullständig originalgeometri i kartvyn · '+counties.length+' länspaket. Färgklasser avser hela Sverige.';
  }catch(e){
  if(controller.signal.aborted||seq!==viewportSeq||viewportDetail!==state)return;
+ controller.abort();
  if(!mapInstance.hasLayer(mapLayer))mapLayer.addTo(mapInstance);
  $('mapDetailInfo').textContent='Originaldetalj kunde inte laddas. Översikten visas. Panorera eller zooma för nytt försök.';
  }
@@ -124,7 +125,7 @@ async function renderMap(){
  if($('mapFullDetail'))$('mapFullDetail').disabled=scope!=='all'||version!=='2025';
  const geometryKey=version+'-'+scope+'-'+(overview?'overview-':'')+(scope==='all'?'all':scope==='county'?selected.slice(0,2):selected);
  const reuse=mapLayer!==null&&mapGeometryKey===geometryKey&&mapFeatures!==null;
- const wasVisible=reuse&&(mapInstance.hasLayer(mapLayer)||mapInstance.getZoom()>=9&&overview);
+ const wasVisible=reuse&&(mapInstance.hasLayer(mapLayer)||(overview&&mapInstance.getZoom()>=9));
  mapAbort?.abort();const controller=new AbortController();mapAbort=controller;
  $('mapRun').disabled=true;$('mapInfo').textContent=reuse?'Uppdaterar statistik…':'Läser statistik och geometrier…';
  $('mapLegend').replaceChildren();
