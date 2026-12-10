@@ -28,12 +28,12 @@ with sync_playwright() as p:
             assert any("FA25" in t.get("name","") for t in page.evaluate("()=>document.getElementById('timePlot').data"))
             assert annual_requests()==n,(n,annual_requests())
             page.locator("#focusSearch").fill("Boden")
-            page.locator("#focusList").get_by_role("option",name="Boden (2582)",exact=True).click()
+            page.locator("#focusList").get_by_role("option",name="Boden",exact=True).click()
             expect(page.locator("#timeInfo")).to_contain_text("Median och kvartilintervall",timeout=120000)
             assert annual_requests()==n
             assert any(t.get("name")=="Boden" for t in page.evaluate("()=>document.getElementById('timePlot').data"))
             page.locator("#focusSearch").fill("Luleå")
-            page.locator("#focusList").get_by_role("option",name="Luleå (2580)",exact=True).click()
+            page.locator("#focusList").get_by_role("option",name="Luleå",exact=True).click()
             expect(page.locator("#timeInfo")).to_contain_text("Median och kvartilintervall",timeout=120000)
             assert annual_requests()==n
             print("Time column cache: no new annual requests on geography changes",flush=True)
