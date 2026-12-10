@@ -23,6 +23,7 @@ def q(a,p):
     a=sorted(a);i=(len(a)-1)*p;j=math.floor(i)
     return a[j]+(a[min(j+1,len(a)-1)]-a[j])*(i-j)
 def plot(page,id):
+    page.locator("#"+id).scroll_into_view_if_needed()
     page.wait_for_function("(id)=>document.getElementById(id)?.data?.length>0",arg=id,timeout=90000)
     return page.evaluate("(id)=>document.getElementById(id).data",id)
 def check_scatter(traces,a,b):
