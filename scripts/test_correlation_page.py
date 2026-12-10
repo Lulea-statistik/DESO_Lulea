@@ -12,10 +12,11 @@ def check(page,year,sex,measure,age,prefix=""):
     cols += [col(qr,i) for i in range(len(quartiles["measures"]))]
     n=len(income["components"])
     for id,lo,hi in [("corrIncomePlot",0,n),("corrStandardPlot",n,n+2),("corrQuartilePlot",n+2,len(cols)),("corrPlot",0,len(cols))]:
-        page.wait_for_function("(id)=>document.getElementById(id).data?.length===2",arg=id,timeout=90000)
-        data=page.evaluate("(id)=>({traces:document.getElementById(id).data,reversed:document.getElementById(id).layout.yaxis.autorange})",id)
+        page.wait_for_function("(id)=>document.getElementById(id).data?.length===2 && document.getElementById(id)._fullLayout?.yaxis?.range?.length===2",arg=id,timeout=90000)
+        data=page.evaluate("(id)=>({traces:document.getElementById(id).data,yrange:document.getElementById(id)._fullLayout.yaxis.range,xrange:document.getElementById(id)._fullLayout.xaxis.range})",id)
         a,b=data["traces"]
-        assert data["reversed"]=="reversed"
+        assert data["yrange"][0]>data["yrange"][1],(id,data["yrange"])
+        assert data["xrange"][0]<data["xrange"][1],(id,data["xrange"])
         assert a["opacity"]==1 and b["opacity"]==.3 and a["showscale"] and not b["showscale"]
         assert a["x"]==a["y"]==b["x"]==b["y"]
         assert len(a["x"])==hi-lo
