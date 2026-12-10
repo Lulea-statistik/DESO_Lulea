@@ -302,6 +302,31 @@ async function drawCorrelationPair(vars,xName,yName,year,selected,scope,token,me
  await Plotly.react('corrPairPlot',traces,{xaxis:{title:label(xName),automargin:true},yaxis:{title:label(yName),automargin:true},margin:{l:100,r:25,t:20,b:100},legend:{orientation:'h'}},{responsive:true,displaylogo:false});
  if(scroll&&token===corrSeq)$('corrPairSection').scrollIntoView({block:'start',behavior:'smooth'});
 }
+async function renderGeographicCorrelations(buildVars,year,selected,reference,absolute,token){
+ const local=buildVars(code=>code.startsWith(selected));
+ const other=buildVars(code=>!code.startsWith(selected)&&withinReference(code,reference,selected));
+ const labels=local.map(v=>v.name),n=labels.length;
+ const matrix=vars=>{
+ const z=Array.from({length:n},()=>Array(n).fill(null)),counts=Array.from({length:n},()=>Array(n).fill(0));
+ for(let i=0;i<n;i++)for(let j=i;j<n;j++){const p=pairCorrelation(vars[i].values,vars[j].values);z[i][j]=z[j][i]=p.r;counts[i][j]=counts[j][i]=p.n}
+ return {z,counts};
+ };
+ const a=matrix(local),b=matrix(other);
+ const convert=v=>v===null?null:absolute?Math.abs(v):v;
+ const limit=absolute?1:2;
+ const diff=a.z.map((row,i)=>row.map((v,j)=>v===null||b.z[i][j]===null?null:convert(v)-convert(b.z[i][j])));
+ const name=municipalities.find(m=>m.value===selected)?.name||selected;
+ $('corrGeoLocalTitle').textContent=name+' – '+year;
+ $('corrGeoRefTitle').textContent=referenceLabel(reference,selected,true)+' – '+year;
+ $('corrGeoInfo').textContent='Referensen exkluderar '+name+'. '+(absolute?'Differens: |r kommun| − |r referens|.':'Differens: r kommun − r referens.')+' Skillnaderna är deskriptiva, inte signifikanstestade.';
+ const details=a.z.map((row,i)=>row.map((v,j)=>[v===null?'saknas':v.toFixed(3),b.z[i][j]===null?'saknas':b.z[i][j].toFixed(3),a.counts[i][j],b.counts[i][j]]));
+ const diverging=[[0,'#b91c1c'],[.5,'#ffffff'],[1,'#2563eb']];
+ for(const [id,z,difference] of [['corrGeoLocal',a.z.map(row=>row.map(convert)),false],['corrGeoRef',b.z.map(row=>row.map(convert)),false],['corrGeoDiff',diff,true]]){
+ if(token!==corrSeq)return;
+ const common={type:'heatmap',x:labels,y:labels,customdata:details,zmin:difference?-limit:absolute?0:-1,zmax:difference?limit:1,colorscale:!difference&&absolute?[[0,'#ffffff'],[1,'#2563eb']]:diverging,hoverongaps:false,hovertemplate:'%{y} × %{x}<br>Visat värde: %{z:.3f}<br>r kommun: %{customdata[0]} (n=%{customdata[2]})<br>r referens: %{customdata[1]} (n=%{customdata[3]})<extra></extra>'};
+ await Plotly.react(id,[{...common,z:z.map((row,i)=>row.map((v,j)=>j<=i?v:null)),opacity:1,showscale:true,colorbar:{title:difference?(absolute?'Δ|r|':'Δr'):(absolute?'|r|':'r')}},{...common,z:z.map((row,i)=>row.map((v,j)=>j>i?v:null)),opacity:.3,showscale:false}],{height:Math.max(650,n*31+300),margin:{l:290,r:65,t:20,b:300},xaxis:{tickangle:-60,automargin:true},yaxis:{autorange:'reversed',automargin:true}},{responsive:true,displaylogo:false});
+ }
+}
 async function renderCorrelation(){
  const token=++corrSeq,year=$('year').value,sex=$('sex').value,selected=$('focus').value,comparison=$('comparison').value;
  const scope=$('corrScope').value==='local'?'local':comparison;
@@ -311,12 +336,16 @@ async function renderCorrelation(){
  try{
  const [rows,std,qr]=await Promise.all([load('data/'+encodeURIComponent(year+'-'+sex)+'.json'),load('data/standard-'+year+'.json'),load('data/quartiles-'+year+'.json')]);
  if(token!==corrSeq)return false;
+ const buildVars=within=>{
  const vars=income.components.map(c=>({name:c,values:new Map()}));
  const by=new Map(vars.map(v=>[v.name,v.values]));
  for(const [code,row] of Object.entries(rows)){if(!within(code))continue;for(const [component,values] of by){const v=row[incomeIndex(component,measure)];if(Number.isFinite(v))values.set(code,v)}}
  const start=standard.ages.indexOf(age)*3;
  for(let i=0;i<2;i++){const values=new Map();for(const [code,row] of Object.entries(std))if(within(code)&&Number.isFinite(row[start+i]))values.set(code,row[start+i]);vars.push({name:standard.measures[i].replace(', procent',''),values})}
  for(let i=0;i<quartiles.measures.length;i++){const values=new Map();for(const [code,row] of Object.entries(qr))if(within(code)&&Number.isFinite(row[i]))values.set(code,row[i]);vars.push({name:'Inkomstfördelning: '+quartiles.measures[i],values})}
+ return vars;
+ };
+ const vars=buildVars(within);
  const labels=vars.map(v=>v.name),z=[],counts=[];
  for(let i=0;i<vars.length;i++){z.push(Array(vars.length).fill(null));counts.push(Array(vars.length).fill(0))}for(let i=0;i<vars.length;i++)for(let j=i;j<vars.length;j++){const result=pairCorrelation(vars[i].values,vars[j].values);z[i][j]=z[j][i]=result.r;counts[i][j]=counts[j][i]=result.n}
  const name=municipalities.find(m=>m.value===selected)?.name||selected;
@@ -340,6 +369,7 @@ async function renderCorrelation(){
  if(standalone==='correlation'){
  const groups=[['corrIncomePlot',0,income.components.length],['corrStandardPlot',income.components.length,income.components.length+2],['corrQuartilePlot',income.components.length+2,vars.length],['corrPlot',0,vars.length]];
  for(const [id,lo,hi] of groups){if(token!==corrSeq)return false;await draw(id,Array.from({length:hi-lo},(_,i)=>lo+i));}
+ if($('corrGeoEnabled').checked&&token===corrSeq)await renderGeographicCorrelations(buildVars,year,selected,$('corrGeoReference').value,$('corrMode').value==='absolute',token);
  if(corrSelectedPair&&token===corrSeq)await drawCorrelationPair(vars,...corrSelectedPair,year,selected,scope,token,measure,age,sex);
  }else{
  // Retain original single-matrix data structure on the legacy pages for compatibility.
@@ -705,7 +735,8 @@ if($('export'))$('export').onclick=async()=>{try{await ensurePapa();const url=UR
  opts('focus',municipalities,'2580');closeMunicipality();
  if(standalone==='correlation'){
  opts('corrMeasure',income.measures,'Medelvärde för samtliga, tkr');opts('corrAge',standard.ages,'totalt ålder');
- for(const id of ['year','sex','focus','comparison','corrMeasure','corrAge','corrScope','corrMode'])$(id).onchange=()=>{if(id==='focus')closeMunicipality();render()};
+ for(const id of ['year','sex','focus','comparison','corrMeasure','corrAge','corrScope','corrMode','corrGeoReference'])$(id).onchange=()=>{if(id==='focus')closeMunicipality();render()};
+ $('corrGeoEnabled').onchange=()=>{$('corrGeoSection').hidden=!$('corrGeoEnabled').checked;render()};
  ready=true;await render();return;
  }
  for(const a of standalone?['x']:['x','y']){opts(a+'s',dedicated?[{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]:[{value:'income',label:'Inkomststruktur'},{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]);if(quartilePage)$(a+'s').value='quartiles';if(standalone)$(a+'s').value='standard';configure(a,true)}
