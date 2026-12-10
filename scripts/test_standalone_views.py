@@ -94,6 +94,27 @@ with sync_playwright() as p:
             for path in Path("site/geo").glob("deso-2025-*.json"):
                 expected_codes.update(f["properties"]["desokod"] for f in json.loads(path.read_text())["features"])
             assert set(page.evaluate("()=>mapLayer.getLayers().map(l=>l.feature.properties.desokod)"))==expected_codes
+            national_colors=page.evaluate("()=>Object.fromEntries(mapLayer.getLayers().map(l=>[l.feature.properties.desokod,l.options.fillColor]))")
+            legend=page.locator("#mapLegend").inner_text()
+            page.evaluate("()=>mapInstance.setView([65.58,22.15],10,{animate:false})")
+            expect(page.locator("#mapDetailInfo")).to_contain_text("Fullständig originalgeometri i kartvyn",timeout=120000)
+            assert page.evaluate("()=>!mapInstance.hasLayer(mapLayer)&&mapInstance.hasLayer(viewportDetail.layer)")
+            detail=page.evaluate("()=>viewportDetail.layer.getLayers().map(l=>({code:l.feature.properties.desokod,feature:l.feature,color:l.options.fillColor}))")
+            counties={r["code"][:2] for r in detail}
+            assert "25" in counties and len(counties)<21
+            exact={}
+            for county in counties:
+                for feature in json.loads(Path(f"site/geo/deso-2025-{county}.json").read_text())["features"]:
+                    exact[feature["properties"]["desokod"]]=feature
+            assert len(detail)==len(exact)
+            for row in detail:
+                assert row["feature"]==exact[row["code"]]
+                assert row["color"]==national_colors[row["code"]]
+            assert page.locator("#mapLegend").inner_text()==legend
+            page.evaluate("()=>mapInstance.setView([62,16],5,{animate:false})")
+            expect(page.locator("#mapDetailInfo")).to_contain_text("Zooma in",timeout=90000)
+            assert page.evaluate("()=>mapInstance.hasLayer(mapLayer)&&!viewportDetail.layer")
+            print("Viewport detail: exact original polygons, national colors, exclusive layers, zoom-out verified",flush=True)
             page.locator("#mapFullDetail").check()
             expect(page.locator("#mapInfo")).to_contain_text("Fullständig geometri",timeout=180000)
             assert page.evaluate("()=>mapLayer.getLayers().length")==6160
