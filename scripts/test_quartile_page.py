@@ -13,8 +13,8 @@ with sync_playwright() as p:
     expect(page.locator("#xc")).to_have_value(m["measures"][4])
     expect(page.locator("#yc")).to_have_value(m["measures"][5])
     def check(year,municipality,order):
-        expect(page.locator("#quartileTitle")).to_contain_text("("+year+")",timeout=90000)
         page.locator("#quartilePlot").scroll_into_view_if_needed()
+        expect(page.locator("#quartileTitle")).to_contain_text("("+year+")",timeout=90000)
         page.wait_for_function("()=>document.getElementById('quartilePlot').data?.length===4",timeout=90000)
         rows=json.loads((root/f"quartiles-{year}.json").read_text())
         complete={k:v for k,v in rows.items() if k.startswith(municipality) and all(x is not None for x in v[:4])}
