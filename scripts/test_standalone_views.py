@@ -21,6 +21,7 @@ with sync_playwright() as p:
             annual_requests=lambda:len([u for u in requests if "/data/standard-" in u and u.rsplit("/",1)[-1][9:13].isdigit()])
             n=annual_requests()
             assert n==14,n
+            assert all(u.endswith('.bin') for u in requests if '/data/standard-' in u and u.rsplit('/',1)[-1][9:13].isdigit()),requests
             page.locator("#comparison").select_option("fa")
             expect(page.locator("#timeInfo")).to_contain_text("Median och kvartilintervall",timeout=120000)
             verify_time()
@@ -46,6 +47,8 @@ with sync_playwright() as p:
             assert page.evaluate("()=>mapLayer.getLayers().length")==48
             assert any(u.endswith("/geo/municipal/deso-2025-2580.bin") for u in requests),requests
             assert not any("/geo/" in u and "deso-" in u and u.endswith(".json") for u in requests),requests
+            assert any(u.endswith("/data/standard-2024.bin") for u in requests),requests
+            assert not any(u.endswith("/data/standard-2024.json") for u in requests),requests
             expected=json.loads(Path("site/geo/municipal/deso-2025-2580.json").read_text())
             # Leaflet may close or reorder rings in its own representation; verify decoded source exactly instead.
             decoded=page.evaluate("()=>loadCounty('2025','2580',new AbortController().signal)")
