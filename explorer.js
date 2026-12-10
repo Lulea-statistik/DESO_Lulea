@@ -54,22 +54,77 @@ async function loadCounty(version,county,signal){
  const data=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();if(signal.aborted)throw new DOMException('Avbruten','AbortError');
  geoCache.set(key,data);while(geoCache.size>2)geoCache.delete(geoCache.keys().next().value);return data;
 }
+// At high zoom, show only original geometry for intersecting counties.
+ // Never mix overview and original polygons on the same visible map.
+ let viewportDetail=null,viewportAbort=null,viewportSeq=0,viewportTimer=null;
+ function stopViewportDetail(){
+ viewportSeq++;clearTimeout(viewportTimer);viewportAbort?.abort();viewportAbort=null;
+ if(viewportDetail?.layer)viewportDetail.layer.remove();
+ viewportDetail=null;
+ }
+ function scheduleViewportDetail(){
+ clearTimeout(viewportTimer);
+ viewportTimer=setTimeout(()=>{refreshViewportDetail()},180);
+ }
+ async function refreshViewportDetail(){
+ const state=viewportDetail;
+ if(!state||!mapInstance||state.token!==mapSeq)return;
+ const seq=++viewportSeq;viewportAbort?.abort();
+ if(mapInstance.getZoom()<9){
+ if(state.layer){state.layer.remove();state.layer=null}
+ if(!mapInstance.hasLayer(mapLayer))mapLayer.addTo(mapInstance);
+ state.key=null;$('mapDetailInfo').textContent='Översiktsgeometri (25 m). Zooma in för originaldetalj.';
+ return;
+ }
+ // Select by original county bounds. The build supplies bounds from full geometry.
+ const view=mapInstance.getBounds().pad(.1);
+ const counties=Object.entries(state.bounds).filter(([code,b])=>view.intersects(L.latLngBounds([b[1],b[0]],[b[3],b[2]]))).map(([code])=>code).sort();
+ const key=counties.join(',');
+ if(state.layer&&state.key===key)return;
+ if(state.layer){state.layer.remove();state.layer=null;state.key=null}
+ if(!mapInstance.hasLayer(mapLayer))mapLayer.addTo(mapInstance);
+ if(!counties.length){$('mapDetailInfo').textContent='Ingen originalgeometri i kartvyn.';return}
+ const controller=new AbortController();viewportAbort=controller;
+ $('mapDetailInfo').textContent='Läser originaldetalj för synliga län…';
+ try{
+ const ordered=[];let next=0;
+ await Promise.all(Array.from({length:Math.min(3,counties.length)},async()=>{
+ while(next<counties.length&&!controller.signal.aborted){
+ const i=next++;ordered[i]=(await loadCounty('2025',counties[i],controller.signal)).features;
+ }
+ }));
+ if(controller.signal.aborted||seq!==viewportSeq||viewportDetail!==state||state.token!==mapSeq)return;
+ const layer=L.geoJSON({type:'FeatureCollection',features:ordered.flat()},{
+ style:state.style,onEachFeature:(f,l)=>{
+ l.bindTooltip(state.tooltip(f),{sticky:true});
+ l.on({mouseover:()=>l.setStyle({weight:2,color:'#17283c'}),mouseout:()=>layer.resetStyle(l)});
+ }});
+ // Swap entire visible representation; no mixed-resolution boundary seams.
+ mapLayer.remove();layer.addTo(mapInstance);state.layer=layer;state.key=key;
+ $('mapDetailInfo').textContent='Fullständig originalgeometri i kartvyn · '+counties.length+' länspaket. Färgklasser avser hela Sverige.';
+ }catch(e){
+ if(controller.signal.aborted||seq!==viewportSeq||viewportDetail!==state)return;
+ if(!mapInstance.hasLayer(mapLayer))mapLayer.addTo(mapInstance);
+ $('mapDetailInfo').textContent='Originaldetalj kunde inte laddas. Översikten visas. Panorera eller zooma för nytt försök.';
+ }
+ }
 const mapColors=['#eff3ff','#bdd7e7','#6baed6','#3182bd','#08519c'];
 function invalidateMap(){
- mapSeq++;mapAbort?.abort();
+ stopViewportDetail();mapSeq++;mapAbort?.abort();
  if(mapLayer&&mapInstance.hasLayer(mapLayer))mapLayer.remove();
  $('mapRun').disabled=!ready;
  $('mapInfo').textContent='Visa karta för aktuella filter.';
  $('mapLegend').replaceChildren();
 }
 async function renderMap(){
+ stopViewportDetail();if($('mapDetailInfo'))$('mapDetailInfo').textContent='';
  const token=++mapSeq,year=$('year').value,sex=$('sex').value,selected=$('focus').value,scope=$('mapScope').value,a=$('mapAxis').value;
  const version=Number(year)>=2024?'2025':'2018';
  const overview=standalone==='map'&&scope==='all'&&version==='2025'&&!$('mapFullDetail').checked;
  if($('mapFullDetail'))$('mapFullDetail').disabled=scope!=='all'||version!=='2025';
  const geometryKey=version+'-'+scope+'-'+(overview?'overview-':'')+(scope==='all'?'all':scope==='county'?selected.slice(0,2):selected);
  const reuse=mapLayer!==null&&mapGeometryKey===geometryKey&&mapFeatures!==null;
- const wasVisible=reuse&&mapInstance.hasLayer(mapLayer);
+ const wasVisible=reuse&&(mapInstance.hasLayer(mapLayer)||mapInstance.getZoom()>=9&&overview);
  mapAbort?.abort();const controller=new AbortController();mapAbort=controller;
  $('mapRun').disabled=true;$('mapInfo').textContent=reuse?'Uppdaterar statistik…':'Läser statistik och geometrier…';
  $('mapLegend').replaceChildren();
@@ -109,7 +164,7 @@ async function renderMap(){
  const width=(hi-lo)/5;
  const color=v=>!Number.isFinite(v)?'#b7bdc5':width===0?mapColors[2]:mapColors[Math.max(0,Math.min(4,Math.floor((v-lo)/width)))];
  const lookup=names[version];
- if(!mapInstance){mapInstance=L.map('mapPlot',{preferCanvas:true,attributionControl:true});mapInstance.attributionControl.addAttribution('Geodata: SCB');mapInstance.setView([65.6,22.1],9)}
+ if(!mapInstance){mapInstance=L.map('mapPlot',{preferCanvas:true,attributionControl:true});mapInstance.attributionControl.addAttribution('Geodata: SCB');mapInstance.setView([65.6,22.1],9);if(standalone==='map')mapInstance.on('moveend zoomend',scheduleViewportDetail)}
  if(token!==mapSeq)return;
  const style=f=>({color:'#536578',weight:.55,opacity:.8,fillColor:color(stat.values.get(f.properties.desokod)),fillOpacity:.85});
  const tooltip=(f)=>{
@@ -122,7 +177,7 @@ async function renderMap(){
  mapLayer.options.style=style;
  mapLayer.setStyle(style);
  mapLayer.eachLayer(layer=>layer.setTooltipContent(tooltip(layer.feature)));
- if(!wasVisible)mapLayer.addTo(mapInstance);
+ if(!mapInstance.hasLayer(mapLayer))mapLayer.addTo(mapInstance);
  }else{
  mapLayer=L.geoJSON({type:'FeatureCollection',features},{
  style,
@@ -139,6 +194,13 @@ async function renderMap(){
  addLegend('#b7bdc5','Saknat värde');
  $('mapTitle').textContent='Geografisk fördelning – '+stat.title+' ('+year+')';
  $('mapInfo').textContent=features.length.toLocaleString('sv-SE')+' DeSO · '+valid.length.toLocaleString('sv-SE')+' med giltigt värde · DeSO '+version+(overview?' · Översiktsgeometri (25 m, bevarad yttergräns)':' · Fullständig geometri');
+ if(overview){
+ const quality=await load('geo/overview/quality.json');
+ if(token!==mapSeq)return;
+ viewportDetail={token,bounds:quality.county_bounds,style,tooltip,layer:null,key:null};
+ $('mapDetailInfo').textContent='Översiktsgeometri (25 m). Zooma in för originaldetalj.';
+ scheduleViewportDetail();
+ }
  }catch(e){controller.abort();if(token===mapSeq){if(mapLayer&&mapInstance.hasLayer(mapLayer))mapLayer.remove();$('mapInfo').textContent=e.message}}
  finally{if(token===mapSeq)$('mapRun').disabled=false}
 }
