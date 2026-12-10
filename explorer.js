@@ -305,8 +305,26 @@ async function renderCorrelation(){
  const name=municipalities.find(m=>m.value===selected)?.name||selected;
  $('corrTitle').textContent='Korrelationsmatris – '+year;
  $('corrInfo').textContent=referenceLabel(scope,selected)+' · '+measure+' · '+sex+' (inkomst) · '+age+' (ekonomisk standard) · Inkomstfördelning: samtliga personer';
- await Plotly.react('corrPlot',[{type:'heatmap',x:labels,y:labels,z,customdata:counts,zmin:-1,zmax:1,colorscale:[[0,'#b91c1c'],[.5,'#ffffff'],[1,'#2563eb']],hoverongaps:false,hovertemplate:'%{y} × %{x}<br>r: %{z:.3f}<br>n: %{customdata}<extra></extra>',colorbar:{title:'Pearson r'}}],{height:Math.max(650,labels.length*31+300),margin:{l:290,r:65,t:20,b:300},xaxis:{tickangle:-60,automargin:true},yaxis:{autorange:'reversed',automargin:true}},{responsive:true,displaylogo:false});
- }catch(e){if(token===corrSeq){$('corrInfo').textContent=e.message;Plotly.purge('corrPlot')}return false}
+ const layoutFor=labels=>({height:Math.max(500,labels.length*31+300),margin:{l:290,r:65,t:20,b:300},xaxis:{tickangle:-60,automargin:true},yaxis:{autorange:'reversed',automargin:true}});
+ const draw=async(id,indices)=>{
+ const names=indices.map(i=>labels[i]);
+ const values=indices.map(i=>indices.map(j=>z[i][j]));
+ const ns=indices.map(i=>indices.map(j=>counts[i][j]));
+ const common={type:'heatmap',x:names,y:names,customdata:ns,zmin:-1,zmax:1,colorscale:[[0,'#b91c1c'],[.5,'#ffffff'],[1,'#2563eb']],hoverongaps:false,hovertemplate:'%{y} × %{x}<br>r: %{z:.3f}<br>n: %{customdata}<extra></extra>'};
+ // With reversed Y, row 0 is visually at the top. j>i is upper right.
+ const lower=values.map((row,i)=>row.map((v,j)=>j<=i?v:null));
+ const upper=values.map((row,i)=>row.map((v,j)=>j>i?v:null));
+ await Plotly.react(id,[{...common,z:lower,opacity:1,showscale:true,colorbar:{title:'Pearson r'}},{...common,z:upper,opacity:.3,showscale:false}],layoutFor(names),{responsive:true,displaylogo:false});
+ };
+ if(standalone==='correlation'){
+ const groups=[['corrIncomePlot',0,income.components.length],['corrStandardPlot',income.components.length,income.components.length+2],['corrQuartilePlot',income.components.length+2,vars.length],['corrPlot',0,vars.length]];
+ for(const [id,lo,hi] of groups){if(token!==corrSeq)return false;await draw(id,Array.from({length:hi-lo},(_,i)=>lo+i));}
+ }else{
+ // Retain original single-matrix data structure on the legacy pages for compatibility.
+ await Plotly.react('corrPlot',[{type:'heatmap',x:labels,y:labels,z,customdata:counts,zmin:-1,zmax:1,colorscale:[[0,'#b91c1c'],[.5,'#ffffff'],[1,'#2563eb']],hoverongaps:false,hovertemplate:'%{y} × %{x}<br>r: %{z:.3f}<br>n: %{customdata}<extra></extra>',colorbar:{title:'Pearson r'}}],layoutFor(labels),{responsive:true,displaylogo:false});
+ }
+
+ }catch(e){if(token===corrSeq){$('corrInfo').textContent=e.message;for(const id of ['corrPlot','corrIncomePlot','corrStandardPlot','corrQuartilePlot'])if($(id))Plotly.purge(id)}return false}
 }
 
 let extraSeq=0;
@@ -618,7 +636,7 @@ async function refreshActivatedCharts(token){
 }
 async function render(){
  updateReferenceInfo();
- if(standalone){$('status').textContent='';if(standalone==='time')await renderTime();else await renderMap();return;}
+ if(standalone){$('status').textContent='';if(standalone==='correlation'){await renderCorrelation();return;}if(standalone==='time')await renderTime();else await renderMap();return;}
  const token=++seq,year=$('year').value,sex=$('sex').value;
  const key=axisKey();if(renderedAxisKey!==null&&key!==renderedAxisKey)unlockAxes('Axellåset återställt eftersom variabelvalet ändrades.');
  scatterUpdating=true;$('axisLock').disabled=true;
@@ -663,6 +681,11 @@ if($('export'))$('export').onclick=async()=>{try{await ensurePapa();const url=UR
  opts('year',income.years.filter(y=>standard.years.includes(y)&&quartiles.years.includes(y)).reverse());opts('sex',income.sexes,'totalt');const mun=new Map();for(const lookup of Object.values(names))for(const [code,entry] of Object.entries(lookup)){const id=code.slice(0,4);mun.set(id,entry[1])}
  municipalities=[...mun].map(([value,name])=>({value,name,label:name})).sort((a,b)=>a.name.localeCompare(b.name,'sv'));
  opts('focus',municipalities,'2580');closeMunicipality();
+ if(standalone==='correlation'){
+ opts('corrMeasure',income.measures,'Medelvärde för samtliga, tkr');opts('corrAge',standard.ages,'totalt ålder');
+ for(const id of ['year','sex','focus','comparison','corrMeasure','corrAge','corrScope'])$(id).onchange=()=>{if(id==='focus')closeMunicipality();render()};
+ ready=true;await render();return;
+ }
  for(const a of standalone?['x']:['x','y']){opts(a+'s',dedicated?[{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]:[{value:'income',label:'Inkomststruktur'},{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]);if(quartilePage)$(a+'s').value='quartiles';if(standalone)$(a+'s').value='standard';configure(a,true)}
  for(const el of document.querySelectorAll('select:not(#tableScope):not(#histAxis):not(#rankAxis):not(#rankOrder):not(#boxAxis):not(#ageMeasure):not(#corrMeasure):not(#corrAge):not(#corrScope):not(#timeAxis):not(#mapAxis):not(#mapScope):not(#quartileOrder)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);if(el.id==='xc'||el.id==='yc')updatePersonCountStyle(el.id[0]);if(el.id==='focus')closeMunicipality();render()};
  if(standalone){if(standalone==='time')$('timeRun').onclick=renderTime;else{$('mapScope').onchange=renderMap;$('mapRun').onclick=renderMap;$('mapFullDetail').onchange=renderMap;}ready=true;await render();return;}
