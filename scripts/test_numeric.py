@@ -142,6 +142,34 @@ with sync_playwright() as p:
                     assert matrix["customdata"][i][j]==count
                     close(matrix["z"][i][j],r)
             print("Reference group passed",filename,scope,len(members),expected_count,flush=True)
+        page.locator("#comparison").select_option("all")
+        expect(page.locator("#axisLock")).to_be_enabled()
+        page.locator("#yc").select_option("Antal personer totalt")
+        expect(page.locator("#axisLock")).to_be_enabled()
+        expect(page.locator("#ym")).to_be_disabled()
+        assert page.locator("#yc").evaluate("(el)=>getComputedStyle(el).backgroundColor")=="rgb(229, 243, 229)"
+        def ranges():
+            return page.evaluate("()=>[document.getElementById('plot')._fullLayout.xaxis.range,document.getElementById('plot')._fullLayout.yaxis.range]")
+        before=ranges()
+        page.locator("#axisLock").check()
+        for gender in income["sexes"]:
+            page.locator("#sex").select_option(gender)
+            expect(page.locator("#axisLock")).to_be_enabled()
+            expect(page.locator("#axisLock")).to_be_checked()
+            assert ranges()==before
+        if filename=="index.html":
+            page.locator("#ys").select_option("income")
+            expect(page.locator("#yc")).to_have_value("Antal personer totalt")
+            expect(page.locator("#ym")).to_be_disabled()
+            expect(page.locator("#ym")).to_have_value("Enligt variabel")
+            expect(page.locator("#axisLock")).to_be_enabled()
+            expect(page.locator("#axisLock")).not_to_be_checked()
+            selected_sex=page.locator("#sex").input_value()
+            pack=read(f"{year}-{selected_sex}.json")
+            x=column(pack,ix(page.locator("#xc").input_value(),page.locator("#xm").input_value()))
+            y=column(pack,ix("nettoinkomst","Antal personer totalt"))
+            check_scatter(plot(page,"plot"),x,y)
+        print("Sex-independent axis lock and highlighted person count verified",filename,flush=True)
         page.close()
     browser.close()
 (OUT/"numeric-report.json").write_text(json.dumps(results,ensure_ascii=False,indent=2))
