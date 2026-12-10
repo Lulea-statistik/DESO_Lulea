@@ -1,4 +1,4 @@
-import gzip, hashlib, json, re, sys, time, urllib.parse, urllib.request, shutil
+import gzip, hashlib, json, re, sys, time, urllib.parse, urllib.request, urllib.error, shutil
 from pathlib import Path
 from itertools import product
 from collections import Counter
@@ -7,13 +7,20 @@ ROOT.mkdir(parents=True,exist_ok=True)
 BASE="https://statistikdatabasen.scb.se/api/v2/tables/"
 TABLES={"age":("TAB6574","Alder",18),"background":("TAB6571","UtlBakgrund",3),"birth_region":("TAB6572","Fodelseregion",4),"civil_status":("TAB6570","Civilstand",5),"household":("TAB6568","Hushallstyp",6)}
 SEXES=["totalt","män","kvinnor"]
-def get(url):
+def get(url,selection=None):
     for attempt in range(5):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"DeSO public statistics data builder"}),timeout=180) as response:
+            body=None if selection is None else json.dumps({"selection":[{"variableCode":k,"valueCodes":v} for k,v in selection.items()]}).encode("utf-8")
+            headers={"User-Agent":"DeSO public statistics data builder","Accept":"application/json"}
+            if body is not None:headers["Content-Type"]="application/json"
+            with urllib.request.urlopen(urllib.request.Request(url,data=body,headers=headers),timeout=180) as response:
                 raw=response.read()
             time.sleep(.65)
             return json.loads(raw),len(raw)
+        except urllib.error.HTTPError as e:
+            print("SCB HTTP error",e.code,url,e.read(1200).decode("utf-8",errors="replace"),flush=True)
+            if e.code not in (408,429,500,502,503,504) or attempt==4:raise
+            time.sleep(5*(attempt+1))
         except Exception:
             if attempt==4:raise
             time.sleep(5*(attempt+1))
@@ -52,7 +59,7 @@ def fetch_version(topic,version):
     years=[y for y in m["years"] if ("2018" if int(y)<=2023 else "2025")==version]
     sexes=list(m["sexmap"]);packs={(y,g):{} for y in years for g in sexes}
     downloaded=0
-    # Group years and sexes, staying below 150,000 cells and conservative GET URL length.
+    # Group years and sexes, staying below 150,000 cells and bounded POST selections.
     reverse={v:k for k,v in m["sexmap"].items()}
     for offset in range(0,len(regions),250):
         batch=regions[offset:offset+250]
@@ -61,8 +68,12 @@ def fetch_version(topic,version):
             ys=years[yoff:yoff+year_chunk]
             query={"Region":batch,m["cat"]:m["cats"],"ContentsCode":m["content"],"Tid":ys}
             if topic!="household":query["Kon"]=list(reverse)
-            params={"lang":"sv","outputFormat":"json-stat2",**{"valueCodes["+k+"]":",".join(v) for k,v in query.items()}}
-            data,size=get(BASE+m["table"]+"/data?"+urllib.parse.urlencode(params));downloaded+=size
+            params={"lang":"sv","outputFormat":"json-stat2"}
+            cells=1
+            for values_requested in query.values():cells*=len(values_requested)
+            assert cells<=120000
+            print("Request",topic,version,offset,ys,cells,"cells",flush=True)
+            data,size=get(BASE+m["table"]+"/data?"+urllib.parse.urlencode(params),query);downloaded+=size
             order=data["id"];dims=data["dimension"];values=data["value"]
             assert set(order)==set(query)
             for k in order:assert set(codes(dims[k]))==set(query[k]),(topic,version,k)
