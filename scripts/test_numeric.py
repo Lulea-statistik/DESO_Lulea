@@ -170,7 +170,34 @@ with sync_playwright() as p:
             x=column(pack,ix(page.locator("#xc").input_value(),page.locator("#xm").input_value()))
             y=column(pack,ix("nettoinkomst","Antal personer totalt"))
             check_scatter(plot(page,"plot"),x,y)
-        print("Sex-independent axis lock and highlighted person count verified",filename,flush=True)
+        page.locator("#xc").select_option("Antal personer totalt")
+        expect(page.locator("#axisLock")).to_be_enabled()
+        expect(page.locator("#xm")).to_be_disabled()
+        expect(page.locator("#xm")).to_have_value("Enligt variabel")
+        assert page.locator("#xc").evaluate("(el)=>getComputedStyle(el).backgroundColor")=="rgb(229, 243, 229)"
+        source=page.locator("#xs").input_value()
+        selected_sex=page.locator("#sex").input_value()
+        if source=="income":
+            expected_x=column(read(f"{year}-{selected_sex}.json"),ix("nettoinkomst","Antal personer totalt"))
+        elif source=="standard":
+            expected_x=column(std,standard["ages"].index(page.locator("#xa").input_value())*len(standard["measures"])+standard["measures"].index("Antal personer totalt"))
+        else:
+            expected_x=column(qr,quartiles["measures"].index("Antal personer totalt"))
+        source_y=page.locator("#ys").input_value()
+        if source_y=="income":
+            expected_y=column(read(f"{year}-{selected_sex}.json"),ix("nettoinkomst","Antal personer totalt"))
+        elif source_y=="standard":
+            expected_y=column(std,standard["ages"].index(page.locator("#ya").input_value())*len(standard["measures"])+standard["measures"].index("Antal personer totalt"))
+        else:
+            expected_y=column(qr,quartiles["measures"].index("Antal personer totalt"))
+        check_scatter(plot(page,"plot"),expected_x,expected_y)
+        expect(page.locator("#focusSearch")).to_have_value("Luleå")
+        page.locator("#focusSearch").fill("2582")
+        expect(page.locator("#focusList").get_by_role("option",name="Boden",exact=True)).to_be_visible()
+        page.locator("#focusList").get_by_role("option",name="Boden",exact=True).click()
+        expect(page.locator("#focus")).to_have_value("2582")
+        expect(page.locator("#focusSearch")).to_have_value("Boden")
+        print("Person count verified on both axes; municipality labels hide codes while code search works",filename,flush=True)
         page.close()
     browser.close()
 (OUT/"numeric-report.json").write_text(json.dumps(results,ensure_ascii=False,indent=2))
