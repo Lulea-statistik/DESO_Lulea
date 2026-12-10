@@ -153,8 +153,9 @@ with sync_playwright() as p:
             return page.evaluate("()=>[document.getElementById('plot')._fullLayout.xaxis.range,document.getElementById('plot')._fullLayout.yaxis.range]")
         before=ranges()
         page.locator("#axisLock").check()
-        for gender in income["sexes"]:
-            page.locator("#sex").select_option(gender)
+        for gender in (income["sexes"] if filename=="index.html" else ["totalt"]):
+            if filename=="index.html":page.locator("#sex").select_option(gender)
+            else:expect(page.locator("#sex")).to_be_disabled()
             expect(page.locator("#axisLock")).to_be_enabled()
             expect(page.locator("#axisLock")).to_be_checked()
             assert ranges()==before
@@ -198,6 +199,45 @@ with sync_playwright() as p:
         expect(page.locator("#focus")).to_have_value("2582")
         expect(page.locator("#focusSearch")).to_have_value("Boden")
         print("Person count verified on both axes; municipality labels hide codes while code search works",filename,flush=True)
+        # Sex filter respects the actual source on each axis.
+        def sex_state(label,enabled):
+            expect(page.locator("label").filter(has=page.locator("#sex")).locator("span")).to_have_text(label)
+            if enabled:
+                expect(page.locator("#sex")).to_be_enabled()
+                assert set(page.locator("#sex option").evaluate_all("(els)=>els.map(e=>e.value)"))==set(income["sexes"])
+            else:
+                expect(page.locator("#sex")).to_be_disabled()
+                assert page.locator("#sex option").all_text_contents()==["Totalt"]
+                expect(page.locator("#sex")).to_have_value("totalt")
+        page.locator("#focusSearch").fill("Luleå")
+        page.locator("#focusList").get_by_role("option",name="Luleå",exact=True).click()
+        page.locator("#xs").select_option("standard")
+        page.locator("#ys").select_option("quartiles")
+        sex_state("Kön (saknar könsuppdelning)",False)
+        if filename!="ekonomisk-standard.html":
+            for affected in ("x","y"):
+                other="y" if affected=="x" else "x"
+                page.locator("#"+affected+"s").select_option("income")
+                page.locator("#"+affected+"c").select_option("nettoinkomst")
+                page.locator("#"+affected+"m").select_option("Medelvärde för samtliga, tkr")
+                sex_state("Kön (bara "+affected.upper()+"-axel)",True)
+                fixed_src=page.locator("#"+other+"s").input_value()
+                fixed_c=page.locator("#"+other+"c").input_value()
+                fixed=column(std,standard["ages"].index(page.locator("#"+other+"a").input_value())*len(standard["measures"])+standard["measures"].index(fixed_c)) if fixed_src=="standard" else column(qr,quartiles["measures"].index(fixed_c))
+                observed=[]
+                for gender in income["sexes"]:
+                    page.locator("#sex").select_option(gender)
+                    expect(page.locator("#axisLock")).to_be_enabled()
+                    variable=column(read(f"{year}-{gender}.json"),ix("nettoinkomst","Medelvärde för samtliga, tkr"))
+                    check_scatter(plot(page,"plot"),variable if affected=="x" else fixed,fixed if affected=="x" else variable)
+                    observed.append(variable)
+                assert any(observed[0]!=v for v in observed[1:])
+                page.locator("#"+affected+"s").select_option("standard" if affected=="x" else "quartiles")
+                sex_state("Kön (saknar könsuppdelning)",False)
+            page.locator("#xs").select_option("income")
+            page.locator("#ys").select_option("income")
+            sex_state("Kön",True)
+        print("Contextual sex filter and actual sex-specific scatter coordinates verified",filename,flush=True)
         page.close()
     browser.close()
 (OUT/"numeric-report.json").write_text(json.dumps(results,ensure_ascii=False,indent=2))
