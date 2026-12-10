@@ -11,6 +11,8 @@ with sync_playwright() as p:
         page.goto("http://127.0.0.1:8765/"+filename,wait_until="domcontentloaded")
         expect(page.locator("#xs")).to_have_value("standard")
         expect(page.locator("#focus")).to_have_value("2580")
+        expect(page.locator("#sex")).to_be_disabled()
+        assert page.locator("#sex option").all_text_contents()==["Totalt"]
         if filename=="tidsutveckling.html":
             expect(page.locator("#timeInfo")).to_contain_text("Median och kvartilintervall",timeout=120000)
             def verify_time():
@@ -124,6 +126,46 @@ with sync_playwright() as p:
             page.locator("#mapFullDetail").uncheck()
             expect(page.locator("#mapInfo")).to_contain_text("Översiktsgeometri",timeout=120000)
             print("National overview and original detail verified",flush=True)
+        page.locator("#xs").select_option("income")
+        page.locator("#xc").select_option("nettoinkomst")
+        page.locator("#xm").select_option("Medelvärde för samtliga, tkr")
+        expect(page.locator("#sex")).to_be_enabled()
+        manifest=read("manifest.json")
+        idx=manifest["components"].index("nettoinkomst")*len(manifest["measures"])+manifest["measures"].index("Medelvärde för samtliga, tkr")
+        observed=[]
+        if filename=="kartor.html":
+            page.locator("#mapScope").select_option("local")
+        for gender in manifest["sexes"]:
+            page.locator("#sex").select_option(gender)
+            if filename=="tidsutveckling.html":
+                expect(page.locator("#timeTitle")).to_contain_text(gender,timeout=120000)
+                expect(page.locator("#timeRun")).to_be_enabled(timeout=120000)
+                expect(page.locator("#timeInfo")).to_contain_text("Median och kvartilintervall",timeout=120000)
+                traces=page.evaluate("()=>document.getElementById('timePlot').data")
+                actual={str(y):v for t in traces if t.get("name")=="Luleå" and t.get("mode")=="lines+markers" for y,v in zip(t["x"],t["y"])}
+                import statistics
+                for year in manifest["years"]:
+                    vals=[row[idx] for k,row in read(f"{year}-{gender}.json").items() if k.startswith("2580") and row[idx] is not None]
+                    assert math.isclose(actual[str(year)],statistics.median(vals),rel_tol=1e-9,abs_tol=1e-9),(gender,year,actual[str(year)],statistics.median(vals))
+                observed.append(actual)
+            else:
+                expect(page.locator("#mapRun")).to_be_enabled(timeout=120000)
+                expect(page.locator("#mapTitle")).to_contain_text(gender)
+                actual=page.evaluate("()=>mapLayer.getLayers().map(l=>({code:l.feature.properties.desokod,color:l.options.fillColor}))")
+                pack=read(f"{page.locator('#year').input_value()}-{gender}.json")
+                vals=[pack[r["code"]][idx] for r in actual if r["code"] in pack and pack[r["code"]][idx] is not None]
+                lo,hi=min(vals),max(vals)
+                colors=["#eff3ff","#bdd7e7","#6baed6","#3182bd","#08519c"]
+                for row in actual:
+                    v=pack.get(row["code"],[None]*len(manifest["components"])*len(manifest["measures"]))[idx]
+                    expected="#b7bdc5" if v is None else colors[2] if hi==lo else colors[max(0,min(4,math.floor((v-lo)/((hi-lo)/5))))]
+                    assert row["color"]==expected
+                observed.append({r["code"]:r["color"] for r in actual})
+        assert any(v!=observed[0] for v in observed[1:])
+        page.locator("#xs").select_option("standard")
+        expect(page.locator("#sex")).to_be_disabled()
+        assert page.locator("#sex option").all_text_contents()==["Totalt"]
+        print("Standalone sex filter: exact annual medians or map colors verified",filename,flush=True)
         assert not any("papaparse" in u for u in requests),requests
         if filename=="kartor.html":
             assert not any("plotly" in u for u in requests),requests

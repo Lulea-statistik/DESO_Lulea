@@ -181,6 +181,19 @@ with sync_playwright() as p:
     page.locator("#corrHistoryRun").click()
     expect(page.locator("#corrHistoryInfo")).to_contain_text("Slutåret måste vara senare")
     print("Correlation history verified: annual r/n, disjoint populations, geography break, endpoint matrices and unique top-ten changes",flush=True)
+    # Correlation page always contains income variables independently of selected scatter axes.
+    expect(page.locator("#sex")).to_be_enabled()
+    expect(page.locator("label").filter(has=page.locator("#sex")).locator("span")).to_have_text("Kön (inkomststruktur)")
+    page.locator("#corrMode").select_option("signed")
+    snapshots=[]
+    for gender in income["sexes"]:
+        page.locator("#sex").select_option(gender)
+        expect(page.locator("#corrInfo")).to_contain_text(gender+" (inkomst)",timeout=90000)
+        page.wait_for_function("(g)=>document.getElementById('corrPlot').dataset.sex===g",arg=gender,timeout=90000)
+        check(page,"2024",gender,page.locator("#corrMeasure").input_value(),page.locator("#corrAge").input_value(),"2580")
+        snapshots.append(page.evaluate("()=>document.getElementById('corrIncomePlot').data[0].z"))
+    assert any(v!=snapshots[0] for v in snapshots[1:])
+    print("Correlation sex filter: exact coefficients and changed income matrices verified",flush=True)
     assert not errors,errors
     print("Four standalone correlation matrices: exact Pearson r, n, upper-right opacity and local scope verified",flush=True)
     browser.close()

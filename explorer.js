@@ -242,7 +242,7 @@ async function renderTime(){
  const label=municipalities.find(v=>v.value===selected)?.name||selected;
  const other=referenceLabel(comparison,selected,true);
  const results=[[],[]];
- $('timeRun').disabled=true;$('timeTitle').textContent='Tidsutveckling – '+title;
+ $('timeRun').disabled=true;$('timeInfo').textContent='Läser årsdata…';$('timeTitle').textContent='Tidsutveckling – '+title;
  try{
  // Bounded parallel downloads; retain only the selected column for each year.
  const idx=src==='quartiles'?quartiles.measures.indexOf(c):src==='standard'?standard.ages.indexOf(age)*3+standard.measures.indexOf(c):isCount?incomeIndex('nettoinkomst','Antal personer totalt'):incomeIndex(c,m);
@@ -448,7 +448,7 @@ async function renderCorrelation(){
  const lower=values.map((row,i)=>row.map((v,j)=>j<=i?v:null));
  const upper=values.map((row,i)=>row.map((v,j)=>j>i?v:null));
  await Plotly.react(id,[{...common,z:lower,opacity:1,showscale:true,colorbar:{title:absolute?'|Pearson r|':'Pearson r'}},{...common,z:upper,opacity:.3,showscale:false}],layoutFor(names),{responsive:true,displaylogo:false});
- const gd=$(id);if(gd._corrClick)gd.removeListener('plotly_click',gd._corrClick);
+ const gd=$(id);gd.dataset.sex=sex;if(gd._corrClick)gd.removeListener('plotly_click',gd._corrClick);
  gd._corrClick=e=>{const p=e.points?.[0];if(p&&Number.isFinite(p.z))drawCorrelationPair(vars,p.x,p.y,year,selected,scope,token,measure,age,sex,true).catch(err=>{$('corrPairInfo').textContent=err.message})};gd.on('plotly_click',gd._corrClick);
  };
  if(standalone==='correlation'){
@@ -628,6 +628,19 @@ async function load(path){
  const result=cache.get(path);if(/^data\/(?:standard-|quartiles-)?\d{4}(?:-[^.]+)?\.json$/.test(path)){cache.delete(path);cache.set(path,result);const annual=[...cache.keys()].filter(k=>/^data\/(?:standard-|quartiles-)?\d{4}(?:-[^.]+)?\.json$/.test(k));while(annual.length>4)cache.delete(annual.shift())}return result
 }
 function opts(id,values,selected){$(id).replaceChildren(...values.map(v=>new Option(v.label??v,v.value??v)));if(selected&&values.some(v=>(v.value??v)===selected))$(id).value=selected}
+function updateSexFilter(){
+ const el=$('sex'),label=el.closest('label').querySelector('span');
+ const correlation=standalone==='correlation';
+ const x=$('xs')?.value==='income',y=$('ys')?.value==='income';
+ const enabled=correlation||x||y;
+ const old=el.value;
+ const values=enabled?income.sexes:['totalt'];
+ const display=v=>({value:v,label:v==='totalt'?'Totalt':v.charAt(0).toUpperCase()+v.slice(1)});
+ if(JSON.stringify([...el.options].map(o=>o.value))!==JSON.stringify(values)||el.options[0]?.text!==display(values[0]).label)opts('sex',values.map(display),values.includes(old)?old:'totalt');
+ el.disabled=!enabled;
+ label.textContent=correlation?'Kön (inkomststruktur)':standalone?(x?'Kön':'Kön (saknar könsuppdelning)'):x&&y?'Kön':x?'Kön (bara X-axel)':y?'Kön (bara Y-axel)':'Kön (saknar könsuppdelning)';
+ label.title=correlation?'Påverkar inkomststruktur i matriserna; övriga variabler avser totalt.':enabled?'Kön påverkar endast variabler från inkomststruktur (TAB6683).':'Valda variabler saknar könsuppdelning. Totalt används.';
+}
 function configure(a,initial=false){
  const isStandard=$(a+'s').value==='standard',isQuartiles=$(a+'s').value==='quartiles';
  const c=$(a+'c'),m=$(a+'m'),age=$(a+'a');
@@ -648,8 +661,7 @@ function configure(a,initial=false){
  for(const o of c.options)if(o.value===count)o.style.backgroundColor='#e5f3e5';
  updatePersonCountStyle(a);
  }
- // Sex also controls the income variables in the correlation matrix.
- $('sex').disabled=false;
+ updateSexFilter();
 }
 function updatePersonCountStyle(a){
  const c=$(a+'c'),m=$(a+'m');if(!c||!m)return;
@@ -819,6 +831,7 @@ if($('export'))$('export').onclick=async()=>{try{await ensurePapa();const url=UR
  municipalities=[...mun].map(([value,name])=>({value,name,label:name})).sort((a,b)=>a.name.localeCompare(b.name,'sv'));
  opts('focus',municipalities,'2580');closeMunicipality();
  if(standalone==='correlation'){
+ updateSexFilter();
  opts('corrMeasure',income.measures,'Medelvärde för samtliga, tkr');opts('corrAge',standard.ages,'totalt ålder');
  const histLabels=[...income.components,...standard.measures.slice(0,2).map(v=>v.replace(', procent','')),...quartiles.measures.map(v=>'Inkomstfördelning: '+v)];
  opts('corrHistoryX',histLabels,histLabels[0]);opts('corrHistoryY',histLabels,'nettoinkomst');
