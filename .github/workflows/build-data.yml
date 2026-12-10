@@ -25,7 +25,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     outputs:
       full: ${{ steps.mode.outputs.full }}
       source: ${{ steps.snapshot.outputs.source }}
@@ -187,14 +187,14 @@ jobs:
           python -u scripts/test_standalone_views.py
           python -u scripts/test_correlation_page.py
       - name: Refine coverage and geographic detail levels (diagnostic)
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && steps.mode.outputs.full == 'false')
         timeout-minutes: 18
         continue-on-error: true
         run: |
           pip install 'shapely>=2.1,<2.2'
           python -u scripts/audit_coverage_refinement.py site
       - name: Measure browser performance (diagnostic)
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && steps.mode.outputs.full == 'false')
         continue-on-error: true
         timeout-minutes: 18
         run: |
