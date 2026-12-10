@@ -1,0 +1,29 @@
+name: Audit demographic sources
+on:
+  pull_request:
+    paths:
+      - scripts/audit_demographic_sources.py
+      - .github/workflows/audit-demographic-sources.yml
+  push:
+    branches: [main]
+    paths:
+      - scripts/audit_demographic_sources.py
+      - .github/workflows/audit-demographic-sources.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -u scripts/audit_demographic_sources.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demographic-source-audit
+          path: demographic-audit/
