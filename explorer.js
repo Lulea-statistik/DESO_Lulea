@@ -216,9 +216,7 @@ async function timeColumn(path,idx,signal){
  let rows;
  if(cache.has(path))rows=await cache.get(path);
  else{
- const response=await fetch(path,{signal});
- if(!response.ok)throw Error('Data saknas: '+path);
- rows=await response.json();
+ rows=await fetchStatisticJSON(path,signal);
  }
  if(signal.aborted)throw new DOMException('Avbruten','AbortError');
  const values=[];
@@ -458,8 +456,19 @@ if($('prevPage'))$('prevPage').onclick=()=>{page--;renderTable()};
 if($('nextPage'))$('nextPage').onclick=()=>{page++;renderTable()};
 if($('regression'))$('regression').onchange=()=>{if(ready)render()};
 
+const annualStatisticPath=path=>/^data\/(?:standard-|quartiles-)?\d{4}(?:-[^.]+)?\.json$/.test(path);
+async function fetchStatisticJSON(path,signal){
+ if(annualStatisticPath(path)&&typeof DecompressionStream==='function'){
+ const response=await fetch(path.replace(/\.json$/,'.bin'),{signal});
+ if(!response.ok)throw Error('Data saknas: '+path);
+ return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
+ }
+ const response=await fetch(path,{signal});
+ if(!response.ok)throw Error('Data saknas: '+path);
+ return response.json();
+}
 async function load(path){
- if(!cache.has(path)){const p=fetch(path).then(async r=>{if(!r.ok)throw Error('Data saknas: '+path);return r.json()});cache.set(path,p);p.catch(()=>{if(cache.get(path)===p)cache.delete(path)})}
+ if(!cache.has(path)){const p=fetchStatisticJSON(path);cache.set(path,p);p.catch(()=>{if(cache.get(path)===p)cache.delete(path)})}
  const result=cache.get(path);if(/^data\/(?:standard-|quartiles-)?\d{4}(?:-[^.]+)?\.json$/.test(path)){cache.delete(path);cache.set(path,result);const annual=[...cache.keys()].filter(k=>/^data\/(?:standard-|quartiles-)?\d{4}(?:-[^.]+)?\.json$/.test(k));while(annual.length>4)cache.delete(annual.shift())}return result
 }
 function opts(id,values,selected){$(id).replaceChildren(...values.map(v=>new Option(v.label??v,v.value??v)));if(selected&&values.some(v=>(v.value??v)===selected))$(id).value=selected}
@@ -672,8 +681,7 @@ async function renderDeepTime(){
  for(const year of years){
  if(token!==deepSeq)return;
  $('deepTimeInfo').textContent='Läser '+year+'…';
- const response=await fetch('data/quartiles-'+year+'.json');if(!response.ok)throw Error('Data saknas: '+year);
- const rows=await response.json();if(token!==deepSeq)return;
+ const rows=await fetchStatisticJSON('data/quartiles-'+year+'.json');if(token!==deepSeq)return;
  const local=Object.entries(rows).filter(([k])=>k.startsWith(selected));
  values.push({year:Number(year),w:weightedQuartiles(local),d:dissimilarity(local)});
  }
