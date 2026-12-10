@@ -216,9 +216,7 @@ async function timeColumn(path,idx,signal){
  let rows;
  if(cache.has(path))rows=await cache.get(path);
  else{
- const response=await fetch(path,{signal});
- if(!response.ok)throw Error('Data saknas: '+path);
- rows=await response.json();
+ rows=await fetchStatisticJSON(path,signal);
  }
  if(signal.aborted)throw new DOMException('Avbruten','AbortError');
  const values=[];
@@ -239,14 +237,15 @@ async function renderTime(){
  const token=++timeSeq,a=$('timeAxis').value,selected=$('focus').value,comparison=$('comparison').value,sex=$('sex').value;
  const src=$(a+'s').value,c=$(a+'c').value,m=$(a+'m').value,age=$(a+'a').value;
  const years=(src==='quartiles'?quartiles.years:src==='standard'?standard.years:income.years).slice().sort();
- const title=src==='quartiles'?c+' · Inkomstfördelning':src==='standard'?c+' · '+age:c+' · '+m+' · '+sex;
+ const isCount=src==='income'&&a==='y'&&c==='Antal personer totalt';
+ const title=src==='quartiles'?c+' · Inkomstfördelning':src==='standard'?c+' · '+age:isCount?c+' · '+sex:c+' · '+m+' · '+sex;
  const label=municipalities.find(v=>v.value===selected)?.name||selected;
  const other=referenceLabel(comparison,selected,true);
  const results=[[],[]];
  $('timeRun').disabled=true;$('timeTitle').textContent='Tidsutveckling – '+title;
  try{
  // Bounded parallel downloads; retain only the selected column for each year.
- const idx=src==='quartiles'?quartiles.measures.indexOf(c):src==='standard'?standard.ages.indexOf(age)*3+standard.measures.indexOf(c):incomeIndex(c,m);
+ const idx=src==='quartiles'?quartiles.measures.indexOf(c):src==='standard'?standard.ages.indexOf(age)*3+standard.measures.indexOf(c):isCount?incomeIndex('nettoinkomst','Antal personer totalt'):incomeIndex(c,m);
  let completed=0;
  const jobs=years.map(year=>({year,path:src==='quartiles'?'data/quartiles-'+year+'.json':src==='standard'?'data/standard-'+year+'.json':'data/'+encodeURIComponent(year+'-'+sex)+'.json'}));
  for(let offset=0;offset<jobs.length;offset+=4){
@@ -458,8 +457,19 @@ if($('prevPage'))$('prevPage').onclick=()=>{page--;renderTable()};
 if($('nextPage'))$('nextPage').onclick=()=>{page++;renderTable()};
 if($('regression'))$('regression').onchange=()=>{if(ready)render()};
 
+const annualStatisticPath=path=>/^data\/(?:standard-|quartiles-)?\d{4}(?:-[^.]+)?\.json$/.test(path);
+async function fetchStatisticJSON(path,signal){
+ if(annualStatisticPath(path)&&typeof DecompressionStream==='function'){
+ const response=await fetch(path.replace(/\.json$/,'.bin'),{signal});
+ if(!response.ok)throw Error('Data saknas: '+path);
+ return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
+ }
+ const response=await fetch(path,{signal});
+ if(!response.ok)throw Error('Data saknas: '+path);
+ return response.json();
+}
 async function load(path){
- if(!cache.has(path)){const p=fetch(path).then(async r=>{if(!r.ok)throw Error('Data saknas: '+path);return r.json()});cache.set(path,p);p.catch(()=>{if(cache.get(path)===p)cache.delete(path)})}
+ if(!cache.has(path)){const p=fetchStatisticJSON(path);cache.set(path,p);p.catch(()=>{if(cache.get(path)===p)cache.delete(path)})}
  const result=cache.get(path);if(/^data\/(?:standard-|quartiles-)?\d{4}(?:-[^.]+)?\.json$/.test(path)){cache.delete(path);cache.set(path,result);const annual=[...cache.keys()].filter(k=>/^data\/(?:standard-|quartiles-)?\d{4}(?:-[^.]+)?\.json$/.test(k));while(annual.length>4)cache.delete(annual.shift())}return result
 }
 function opts(id,values,selected){$(id).replaceChildren(...values.map(v=>new Option(v.label??v,v.value??v)));if(selected&&values.some(v=>(v.value??v)===selected))$(id).value=selected}
@@ -471,8 +481,29 @@ function configure(a,initial=false){
  if(isQuartiles){opts(a+'c',quartiles.measures,quartiles.measures.includes(oldC)?oldC:quartiles.measures[a==='x'?4:5]);opts(a+'m',['Enligt variabel']);m.disabled=true}
  else if(isStandard){opts(a+'c',standard.measures,initial?(a==='x'?standard.measures[0]:standard.measures[1]):oldC);opts(a+'m',['Enligt variabel']);m.disabled=true}
  else{opts(a+'c',income.components,initial?(a==='x'?'löneinkomst':'nettoinkomst'):oldC);opts(a+'m',income.measures,oldM==='Enligt variabel'||!oldM?'Medelvärde för samtliga, tkr':oldM);m.disabled=false}
+ if(a==='y'){
+ const count='Antal personer totalt';
+ if(!isStandard&&!isQuartiles){
+ const option=new Option(count,count);c.append(option);
+ if(oldC===count||oldM===count)c.value=count;
+ if(oldM===count)m.value='Medelvärde för samtliga, tkr';
+ for(const o of [...m.options])if(o.value===count)o.remove();
+ }
+ if(oldC===count)c.value=count;
+ for(const o of c.options)if(o.value===count)o.style.backgroundColor='#e5f3e5';
+ updatePersonCountStyle();
+ }
  // Sex also controls the income variables in the correlation matrix.
  $('sex').disabled=false;
+}
+function updatePersonCountStyle(){
+ const c=$('yc'),m=$('ym');if(!c||!m)return;
+ const count=c.value==='Antal personer totalt';
+ c.style.backgroundColor=count?'#e5f3e5':'';
+ if($('ys').value==='income'){
+ if(count){if(![...m.options].some(o=>o.value==='Enligt variabel'))m.append(new Option('Enligt variabel','Enligt variabel'));m.value='Enligt variabel';m.disabled=true}
+ else{if(m.value==='Enligt variabel')m.value='Medelvärde för samtliga, tkr';for(const o of [...m.options])if(o.value==='Enligt variabel')o.remove();m.disabled=false;}
+ }
 }
 async function axis(a,year,sex){
  const src=$(a+'s').value,c=$(a+'c').value,m=$(a+'m').value,age=$(a+'a').value;
@@ -489,12 +520,13 @@ async function axis(a,year,sex){
  return {values,title:c+' · '+age,source:'TAB6685',group:age}
  }
  const rows=await load('data/'+encodeURIComponent(year+'-'+sex)+'.json');
- const idx=incomeIndex(c,m);for(const [code,row] of Object.entries(rows)){if(Number.isFinite(row[idx]))values.set(code,row[idx])}
- return {values,title:c+' · '+m+' · '+sex,source:'TAB6683',group:sex}
+ const isCount=a==='y'&&c==='Antal personer totalt';
+ const idx=isCount?incomeIndex('nettoinkomst','Antal personer totalt'):incomeIndex(c,m);for(const [code,row] of Object.entries(rows)){if(Number.isFinite(row[idx]))values.set(code,row[idx])}
+ return {values,title:isCount?c+' · '+sex:c+' · '+m+' · '+sex,source:'TAB6683',group:sex}
 }
 let lockedRanges=null,renderedAxisKey=null,scatterUpdating=false;
 function axisKey(){
- return JSON.stringify(['xs','xa','xc','xm','ys','ya','yc','ym','sex'].map(id=>$(id).value));
+ return JSON.stringify(['xs','xa','xc','xm','ys','ya','yc','ym'].map(id=>$(id).value));
 }
 function currentRanges(){
  const layout=$('plot')._fullLayout;
@@ -595,7 +627,7 @@ if($('export'))$('export').onclick=async()=>{try{await ensurePapa();const url=UR
  municipalities=[...mun].map(([value,name])=>({value,name,label:name+' ('+value+')'})).sort((a,b)=>a.name.localeCompare(b.name,'sv'));
  opts('focus',municipalities,'2580');closeMunicipality();
  for(const a of standalone?['x']:['x','y']){opts(a+'s',dedicated?[{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]:[{value:'income',label:'Inkomststruktur'},{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]);if(quartilePage)$(a+'s').value='quartiles';if(standalone)$(a+'s').value='standard';configure(a,true)}
- for(const el of document.querySelectorAll('select:not(#tableScope):not(#histAxis):not(#rankAxis):not(#rankOrder):not(#boxAxis):not(#ageMeasure):not(#corrMeasure):not(#corrAge):not(#corrScope):not(#timeAxis):not(#mapAxis):not(#mapScope):not(#quartileOrder)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);if(el.id==='focus')closeMunicipality();render()};
+ for(const el of document.querySelectorAll('select:not(#tableScope):not(#histAxis):not(#rankAxis):not(#rankOrder):not(#boxAxis):not(#ageMeasure):not(#corrMeasure):not(#corrAge):not(#corrScope):not(#timeAxis):not(#mapAxis):not(#mapScope):not(#quartileOrder)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);if(el.id==='yc')updatePersonCountStyle();if(el.id==='focus')closeMunicipality();render()};
  if(standalone){if(standalone==='time')$('timeRun').onclick=renderTime;else{$('mapScope').onchange=renderMap;$('mapRun').onclick=renderMap;$('mapFullDetail').onchange=renderMap;}ready=true;await render();return;}
  for(const id of ['histAxis','rankAxis','rankOrder'])$(id).onchange=()=>refreshDistributions().catch(e=>{$('rankInfo').textContent=e.message});
  for(const id of ['boxAxis','ageMeasure'])if($(id))$(id).onchange=()=>refreshExtra().catch(e=>{$('status').textContent=e.message});
@@ -672,8 +704,7 @@ async function renderDeepTime(){
  for(const year of years){
  if(token!==deepSeq)return;
  $('deepTimeInfo').textContent='Läser '+year+'…';
- const response=await fetch('data/quartiles-'+year+'.json');if(!response.ok)throw Error('Data saknas: '+year);
- const rows=await response.json();if(token!==deepSeq)return;
+ const rows=await fetchStatisticJSON('data/quartiles-'+year+'.json');if(token!==deepSeq)return;
  const local=Object.entries(rows).filter(([k])=>k.startsWith(selected));
  values.push({year:Number(year),w:weightedQuartiles(local),d:dissimilarity(local)});
  }
