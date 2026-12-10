@@ -10,6 +10,7 @@ def close(a,b):
     if b is None:assert a is None,(a,b)
     else:assert a is not None and math.isclose(a,b,abs_tol=1e-8,rel_tol=1e-8),(a,b)
 def plot(page,id):
+    page.locator("#"+id).scroll_into_view_if_needed()
     page.wait_for_function("(id)=>document.getElementById(id)?.data?.length>0",arg=id,timeout=90000)
     return page.evaluate("(id)=>document.getElementById(id).data",id)
 def col(rows,i):

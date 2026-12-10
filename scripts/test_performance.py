@@ -6,7 +6,7 @@ BASE="http://127.0.0.1:8765/"
 OUT=Path("browser-results"); OUT.mkdir(exist_ok=True)
 samples=[]
 profiles={"local":None,"broadband":{"offline":False,"latency":40,"downloadThroughput":50_000_000/8,"uploadThroughput":10_000_000/8},"constrained":{"offline":False,"latency":100,"downloadThroughput":10_000_000/8,"uploadThroughput":2_000_000/8}}
-targets={"initial":2,"map_local":2,"map_change":.5,"scatter_change":.5,"time_14":2,"map_national":5}
+targets={"initial":2,"first_scatter":2,"remaining_charts":2,"map_local":2,"map_change":.5,"scatter_change":.5,"time_14":2,"map_national":5}
 with sync_playwright() as p:
     browser=p.chromium.launch(args=["--enable-unsafe-swiftshader"])
     for profile,network in profiles.items():
@@ -41,7 +41,9 @@ with sync_playwright() as p:
                     elif filename=="tidsutveckling.html":
                         measure("time_14",navigate,"()=>document.getElementById('timeInfo').textContent.includes('Median och kvartilintervall') && !document.getElementById('timeRun').disabled")
                     else:
-                        measure("initial",navigate,"()=>document.getElementById('status').textContent.includes('områden med båda värdena') && !document.getElementById('axisLock').disabled && ['distribution','extra','correlation'].every(k=>chartStates.get(k)?.done) && (!quartilePage||['quartile','deep'].every(k=>chartStates.get(k)?.done))")
+                        measure("first_scatter",navigate,"()=>document.getElementById('status').textContent.includes('områden med båda värdena') && !document.getElementById('axisLock').disabled")
+                        assert not page.evaluate("()=>activatedGroups.has('correlation')"),"Offscreen correlation activated too early"
+                        measure("remaining_charts",lambda:page.evaluate("()=>Promise.all(Object.keys(progressiveGroups).filter(k=>progressiveGroups[k].some(id=>document.getElementById(id))).map(activateChartGroup))"),"()=>['distribution','extra','correlation'].every(k=>chartStates.get(k)?.done) && (!quartilePage||['quartile','deep'].every(k=>chartStates.get(k)?.done))")
                         measure("scatter_change",lambda:page.locator("#regression").check(),"()=>!scatterUpdating && document.getElementById('plot').data.some(t=>t.mode==='lines')")
                     assert not errors,errors
                 except Exception as exc:

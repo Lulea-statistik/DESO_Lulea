@@ -554,10 +554,10 @@ const filterKey=(...ids)=>JSON.stringify(ids.map(id=>$(id)?.value??null));
 const axisFilterKey=a=>filterKey('year',a+'s',a+'c',a+'m',a+'a',$(a+'s').value==='income'?'sex':null);
 async function chartGroup(name,key,work){
  const previous=chartStates.get(name);
- if(previous?.done&&previous.key===key)return;
+ if(previous?.key===key){if(previous.done)return;if(previous.pending)return previous.pending;}
  const state={key,done:false};chartStates.set(name,state);
- try{const ok=await work();if(chartStates.get(name)===state&&ok!==false)state.done=true}
- catch(e){if(chartStates.get(name)===state)chartStates.delete(name);throw e}
+ state.pending=(async()=>{try{const ok=await work();if(chartStates.get(name)===state&&ok!==false)state.done=true}
+ catch(e){if(chartStates.get(name)===state)chartStates.delete(name);throw e}finally{state.pending=null}})();return state.pending;
 }
 function invalidatePendingCharts(){
  for(const [name,state] of chartStates)if(!state.done)chartStates.delete(name);
@@ -579,6 +579,43 @@ function refreshDeep(){
  return chartGroup('deep',filterKey('year','focus','comparison'),renderDeepCharts);
 }
 
+// Defer expensive analysis groups until a chart or its controls approaches the viewport.
+const progressiveGroups={distribution:['histPlot','rankPlot'],extra:['boxPlot','agePlot'],correlation:['corrPlot'],quartile:['quartilePlot','nationalPlot'],deep:['weightedPlot','quartileRatioPlot','incomeRatioPlot','quadrantPlot']};
+const activatedGroups=new Set();
+let progressiveObserver=null,progressiveQueue=Promise.resolve();
+function groupRefresh(name){return ({distribution:refreshDistributions,extra:refreshExtra,correlation:refreshCorrelation,quartile:refreshQuartile,deep:refreshDeep})[name]()}
+function activateChartGroup(name){
+ activatedGroups.add(name);
+ const token=seq;
+ progressiveQueue=progressiveQueue.catch(()=>{}).then(async()=>{
+ if(token!==seq||!analysisAxes)return;
+ await groupRefresh(name);
+ }).catch(e=>{if(token===seq)$('status').textContent=e.message});
+ return progressiveQueue;
+}
+function setupProgressiveCharts(){
+ for(const [name,ids] of Object.entries(progressiveGroups)){
+ const nodes=ids.map(id=>$(id)).filter(Boolean);
+ if(!nodes.length)continue;
+ if(!('IntersectionObserver' in window)){activatedGroups.add(name);continue}
+ if(!progressiveObserver)progressiveObserver=new IntersectionObserver(entries=>{
+ for(const entry of entries)if(entry.isIntersecting){
+ const group=entry.target.dataset.progressiveGroup;
+ if(!activatedGroups.has(group))activateChartGroup(group);
+ progressiveObserver.unobserve(entry.target);
+ }
+ },{rootMargin:'500px 0px'});
+ for(const node of nodes){
+ node.dataset.progressiveGroup=name;
+ if(!node.style.height&&!node.style.minHeight)node.style.minHeight='320px';
+ node.textContent='Diagrammet laddas när du närmar dig det.';
+ progressiveObserver.observe(node);
+ }
+ }
+}
+async function refreshActivatedCharts(token){
+ for(const name of activatedGroups){if(token!==seq)return;await groupRefresh(name)}
+}
 async function render(){
  updateReferenceInfo();
  if(standalone){$('status').textContent='';if(standalone==='time')await renderTime();else await renderMap();return;}
@@ -614,7 +651,7 @@ if(quartilePage){const nextDeep=filterKey('year','focus','comparison');if(!chart
  const gd=$('plot');if(gd._axisLockRelayout)gd.removeListener('plotly_relayout',gd._axisLockRelayout);
  gd._axisLockRelayout=()=>{if(scatterUpdating||!lockedRanges||!$('axisLock').checked)return;const r=currentRanges();if(r&&JSON.stringify(r)!==JSON.stringify(lockedRanges))Plotly.relayout(gd,{'xaxis.range':lockedRanges.x,'yaxis.range':lockedRanges.y,'xaxis.autorange':false,'yaxis.autorange':false});};gd.on('plotly_relayout',gd._axisLockRelayout);
  scatterHover.bind();
- $('status').textContent=points.length.toLocaleString('sv-SE')+' områden med båda värdena · '+groups[1].length+' framhävda · '+year+(points.length?'':' · Inga gemensamma värden');$('export').disabled=!points.length;page=0;renderTable();analysisAxes={x,y};await refreshDistributions();if(token===seq)await refreshExtra();if(token===seq)await refreshCorrelation();if(token===seq&&quartilePage){await refreshQuartile();if(token===seq)await refreshDeep();}
+ $('status').textContent=points.length.toLocaleString('sv-SE')+' områden med båda värdena · '+groups[1].length+' framhävda · '+year+(points.length?'':' · Inga gemensamma värden');$('export').disabled=!points.length;page=0;renderTable();analysisAxes={x,y};await refreshActivatedCharts(token);
  }catch(e){if(token!==seq)return;scatterUpdating=false;$('axisLock').disabled=true;unlockAxes();$('status').textContent=e.message;points=[];analysisAxes=null;extraSeq++;corrSeq++;chartStates.clear();Plotly.purge('corrPlot');Plotly.purge('boxPlot');if(dedicated)Plotly.purge('agePlot');Plotly.purge('histPlot');Plotly.purge('rankPlot');renderTable();$('regStats').textContent='';Plotly.purge('plot')}
 }
 if($('export'))$('export').onclick=async()=>{try{await ensurePapa();const url=URL.createObjectURL(new Blob(['\ufeff',Papa.unparse(points)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='deso-'+$('year').value+'.csv';a.click();URL.revokeObjectURL(url)}catch(e){$('status').textContent=e.message}};
@@ -629,15 +666,15 @@ if($('export'))$('export').onclick=async()=>{try{await ensurePapa();const url=UR
  for(const a of standalone?['x']:['x','y']){opts(a+'s',dedicated?[{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]:[{value:'income',label:'Inkomststruktur'},{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]);if(quartilePage)$(a+'s').value='quartiles';if(standalone)$(a+'s').value='standard';configure(a,true)}
  for(const el of document.querySelectorAll('select:not(#tableScope):not(#histAxis):not(#rankAxis):not(#rankOrder):not(#boxAxis):not(#ageMeasure):not(#corrMeasure):not(#corrAge):not(#corrScope):not(#timeAxis):not(#mapAxis):not(#mapScope):not(#quartileOrder)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys')configure(el.id[0]);if(el.id==='yc')updatePersonCountStyle();if(el.id==='focus')closeMunicipality();render()};
  if(standalone){if(standalone==='time')$('timeRun').onclick=renderTime;else{$('mapScope').onchange=renderMap;$('mapRun').onclick=renderMap;$('mapFullDetail').onchange=renderMap;}ready=true;await render();return;}
- for(const id of ['histAxis','rankAxis','rankOrder'])$(id).onchange=()=>refreshDistributions().catch(e=>{$('rankInfo').textContent=e.message});
- for(const id of ['boxAxis','ageMeasure'])if($(id))$(id).onchange=()=>refreshExtra().catch(e=>{$('status').textContent=e.message});
- opts('corrMeasure',income.measures,'Medelvärde för samtliga, tkr');opts('corrAge',standard.ages,'totalt ålder');for(const id of ['corrMeasure','corrAge','corrScope'])$(id).onchange=refreshCorrelation;
+ for(const id of ['histAxis','rankAxis','rankOrder'])$(id).onchange=()=>activateChartGroup('distribution');
+ for(const id of ['boxAxis','ageMeasure'])if($(id))$(id).onchange=()=>activateChartGroup('extra');
+ opts('corrMeasure',income.measures,'Medelvärde för samtliga, tkr');opts('corrAge',standard.ages,'totalt ålder');for(const id of ['corrMeasure','corrAge','corrScope'])$(id).onchange=()=>activateChartGroup('correlation');
  $('mapAxis').onchange=invalidateMap;$('mapScope').onchange=invalidateMap;$('mapRun').onclick=renderMap;
  for(const details of document.querySelectorAll('.legacy-analysis'))details.addEventListener('toggle',()=>{if(!details.open)return;const gd=details.querySelector('#timePlot');if(gd?.data)Plotly.Plots.resize(gd);if(details.querySelector('#mapPlot')&&mapInstance){mapInstance.invalidateSize();if(mapLayer)mapInstance.fitBounds(mapLayer.getBounds(),{padding:[15,15],maxZoom:12});}});
  $('timeAxis').onchange=invalidateTime;$('timeRun').onclick=renderTime;
  if(quartilePage)$('deepTimeRun').onclick=renderDeepTime;
- if(quartilePage)$('quartileOrder').onchange=()=>refreshQuartile().catch(e=>{$('quartileInfo').textContent=e.message});
- ready=true;await render()
+ if(quartilePage)$('quartileOrder').onchange=()=>activateChartGroup('quartile');
+ setupProgressiveCharts();ready=true;await render()
  }catch(e){$('status').textContent=e.message}})();
 
 let quartileSeq=0;

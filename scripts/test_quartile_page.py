@@ -13,6 +13,7 @@ with sync_playwright() as p:
     expect(page.locator("#xc")).to_have_value(m["measures"][4])
     expect(page.locator("#yc")).to_have_value(m["measures"][5])
     def check(year,municipality,order):
+        page.locator("#quartilePlot").scroll_into_view_if_needed()
         expect(page.locator("#quartileTitle")).to_contain_text("("+year+")",timeout=90000)
         page.wait_for_function("()=>document.getElementById('quartilePlot').data?.length===4",timeout=90000)
         rows=json.loads((root/f"quartiles-{year}.json").read_text())
@@ -25,6 +26,7 @@ with sync_playwright() as p:
             assert t["x"]==[complete[k][i] for k in codes]
         return len(codes)
     n=check("2024","2580",0);assert n==48
+    page.evaluate("()=>Promise.all(Object.keys(progressiveGroups).map(activateChartGroup))")
     page.wait_for_function("()=>['distribution','extra','correlation','quartile','deep'].every(k=>chartStates.get(k)?.done)",timeout=90000)
     page.evaluate("""()=>{window.chartCalls=[];const original=Plotly.react;Plotly.react=function(id,...args){window.chartCalls.push(typeof id==='string'?id:id.id);return original.call(this,id,...args)}}""")
     page.locator("#regression").check()
