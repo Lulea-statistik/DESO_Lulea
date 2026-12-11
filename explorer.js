@@ -908,10 +908,16 @@ if(quartilePage){const nextDeep=filterKey('year','focus','comparison');if(!chart
  const municipality=municipalities.find(m=>m.value===selected)?.name||selected;
  const otherLabel=referenceLabel(comparison,selected,true);
  const scatterHover=pointHover('plot',groups,'x','y',x.title,y.title);
- const traces=groups.map((g,i)=>({type:'scattergl',mode:'markers',name:i?municipality:otherLabel,x:g.map(p=>p.x),y:g.map(p=>p.y),customdata:g.map(p=>[p.regso,p.kommun,p.region]),hovertext:scatterHover.texts[i],hovertemplate:'%{hovertext}<extra></extra>',hoverlabel:{bgcolor:'#ffffff',font:{color:'#17283c'},bordercolor:'#64748b'},marker:{color:i?'#2563eb':'#9ca3af',size:i?9:5,opacity:i?.95:.35}}));
+ const traces=groups.map((g,i)=>({type:'scattergl',mode:'markers',name:i?municipality+' ('+g.length.toLocaleString('sv-SE')+')':otherLabel,x:g.map(p=>p.x),y:g.map(p=>p.y),customdata:g.map(p=>[p.regso,p.kommun,p.region]),hovertext:scatterHover.texts[i],hovertemplate:'%{hovertext}<extra></extra>',hoverlabel:{bgcolor:'#ffffff',font:{color:'#17283c'},bordercolor:'#64748b'},marker:{color:i?'#2563eb':'#9ca3af',size:i?9:5,opacity:i?.95:.35}}));
  const fit=regression(points), localFit=regression(groups[1]);
- const describe=(label,f,n)=>label+': n = '+n.toLocaleString('sv-SE')+(f?' · r = '+fmt(f.r)+' · R² = '+fmt(f.r2)+' · lutning = '+fmt(f.slope):' · regression ej definierad');
- $('regStats').textContent=describe('Jämförelseunderlag',fit,points.length)+' | '+describe(municipality,localFit,groups[1].length);
+ const stats=$('regStats');stats.replaceChildren();stats.classList.add('r2-stats');
+ for(const [label,f,n,color] of [['Jämförelseunderlag',fit,points.length,'#64748b'],[municipality,localFit,groups[1].length,'#2563eb']]){
+  const item=document.createElement('div');item.className='r2-item';
+  const title=document.createElement('strong');title.textContent=label+' · R² = '+(f?fmt(f.r2):'–');
+  const meter=document.createElement('progress');meter.max=1;meter.value=f?Math.max(0,Math.min(1,f.r2)):0;meter.style.accentColor=color;meter.setAttribute('aria-label',label+' R²');meter.hidden=!f;
+  const detail=document.createElement('small');detail.textContent='n = '+n.toLocaleString('sv-SE')+(f?' · r = '+fmt(f.r)+' · lutning = '+fmt(f.slope):' · regression ej definierad');
+  item.append(title,meter,detail);stats.append(item);
+ }
  if($('regression').checked&&fit){traces.push({type:'scatter',mode:'lines',name:'Regression – jämförelseunderlag',x:[fit.lo,fit.hi],y:[fit.intercept+fit.slope*fit.lo,fit.intercept+fit.slope*fit.hi],line:{color:'#b91c1c',dash:'dash',width:2},hoverinfo:'skip'})}
  if($('regression').checked&&localFit&&comparison!=='local'){traces.push({type:'scatter',mode:'lines',name:'Regression – '+municipality,x:[localFit.lo,localFit.hi],y:[localFit.intercept+localFit.slope*localFit.lo,localFit.intercept+localFit.slope*localFit.hi],line:{color:'#2563eb',width:2},hoverinfo:'skip'})}
  await Plotly.react('plot',traces,{margin:{l:110,r:25,t:20,b:110},xaxis:{title:x.title,automargin:true,...(lockedRanges?{range:lockedRanges.x,autorange:false}:{autorange:true})},yaxis:{title:y.title,automargin:true,...(lockedRanges?{range:lockedRanges.y,autorange:false}:{autorange:true})},legend:{orientation:'h'},hovermode:'closest'},{responsive:true,displaylogo:false});
@@ -920,7 +926,7 @@ if(quartilePage){const nextDeep=filterKey('year','focus','comparison');if(!chart
  const gd=$('plot');if(gd._axisLockRelayout)gd.removeListener('plotly_relayout',gd._axisLockRelayout);
  gd._axisLockRelayout=()=>{if(scatterUpdating||!lockedRanges||!$('axisLock').checked)return;const r=currentRanges();if(r&&JSON.stringify(r)!==JSON.stringify(lockedRanges))Plotly.relayout(gd,{'xaxis.range':lockedRanges.x,'yaxis.range':lockedRanges.y,'xaxis.autorange':false,'yaxis.autorange':false});};gd.on('plotly_relayout',gd._axisLockRelayout);
  scatterHover.bind();
- $('status').textContent=points.length.toLocaleString('sv-SE')+' områden med båda värdena · '+groups[1].length+' framhävda · '+year+(points.length?'':' · Inga gemensamma värden');$('export').disabled=!points.length;page=0;renderTable();analysisAxes={x,y};await refreshActivatedCharts(token);
+ $('status').textContent=points.length?'':'Inga gemensamma värden';$('export').disabled=!points.length;page=0;renderTable();analysisAxes={x,y};await refreshActivatedCharts(token);
  }catch(e){if(token!==seq)return;scatterUpdating=false;$('axisLock').disabled=true;unlockAxes();$('status').textContent=e.message;points=[];analysisAxes=null;extraSeq++;corrSeq++;chartStates.clear();if($('corrPlot'))Plotly.purge('corrPlot');Plotly.purge('boxPlot');if(dedicated)Plotly.purge('agePlot');Plotly.purge('histPlot');Plotly.purge('rankPlot');renderTable();$('regStats').textContent='';Plotly.purge('plot')}
 }
 if($('export'))$('export').onclick=async()=>{try{await ensurePapa();const url=URL.createObjectURL(new Blob(['\ufeff',Papa.unparse(points)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='deso-'+$('year').value+'.csv';a.click();URL.revokeObjectURL(url)}catch(e){$('status').textContent=e.message}};
@@ -1061,3 +1067,46 @@ async function renderDeepTime(){
  if(token===deepSeq)$('deepTimeInfo').textContent='Historik beräknad för '+values.length+' år.';
  }catch(e){if(token===deepSeq)$('deepTimeInfo').textContent=e.message}finally{if(token===deepSeq)$('deepTimeRun').disabled=false}
 }
+
+/* Shared panel controls, following the citizen survey page. */
+(()=>{
+ const css=document.createElement('style');css.textContent=`
+ main>section.managed-panel>h2{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+ .deso-panel-controls{display:inline-flex;gap:6px;align-items:center;margin-left:auto}
+ .deso-panel-controls button{font-size:13px;padding:5px 9px;min-height:30px}
+ .managed-panel [hidden]{display:none!important}
+ .managed-panel:fullscreen,.managed-panel.deso-focus{background:#fff;overflow:auto;padding:20px;box-sizing:border-box}
+ .managed-panel.deso-focus{position:fixed;inset:0;z-index:10000;margin:0;border-radius:0;max-width:none}
+ .r2-stats{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0}
+ .r2-item{display:grid;gap:5px;flex:1 1 200px;max-width:340px;padding:10px;border:1px solid #dbe3eb;border-radius:6px}
+ .r2-item progress{width:100%;height:12px}
+ .scatter-frame{position:relative;padding-top:34px}
+ .scatter-frame>label{position:absolute;top:3px;left:8px;z-index:2;display:inline-flex!important;flex-direction:row;align-items:center;gap:6px}
+ #status:empty{display:none}
+ `;document.head.append(css);
+ const plot=$('plot'),reg=$('regression');if(plot&&reg){const frame=document.createElement('div');frame.className='scatter-frame';plot.before(frame);frame.append(reg.closest('label'),plot)}
+ const panels=[];let fallback=null;
+ function resize(section){requestAnimationFrame(()=>{for(const gd of section.querySelectorAll('.js-plotly-plot'))if(gd.offsetWidth&&gd.offsetHeight)Plotly.Plots.resize(gd);if(section.querySelector('#mapPlot')&&mapInstance)mapInstance.invalidateSize()})}
+ // Separate the two demographic charts previously sharing one panel.
+ const birth=$('demoBirth');if(birth){const heading=birth.previousElementSibling;if(heading?.tagName==='H2'){const section=document.createElement('section');birth.closest('section').after(section);section.append(heading,birth)}}
+ for(const [i,section] of [...document.querySelectorAll('main > section')].entries()){
+  const h=section.querySelector(':scope > h2');if(!h)continue;
+  const title=h.textContent,body=document.createElement('div');body.id='deso-panel-'+i;
+  for(const node of [...section.childNodes])if(node!==h)body.append(node);
+  const controls=document.createElement('span');controls.className='deso-panel-controls';
+  const button=(label,aria)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.setAttribute('aria-label',aria);return b};
+  const top=button('↑','Till toppen av sidan'),focus=button('⛶ Fokusläge','Fokusläge: '+title),collapse=button('−','Minimera '+title);
+  collapse.setAttribute('aria-controls',body.id);collapse.setAttribute('aria-expanded','true');
+  function setCollapsed(value){body.hidden=value;collapse.textContent=value?'+':'−';collapse.setAttribute('aria-expanded',String(!value));collapse.setAttribute('aria-label',(value?'Visa ':'Minimera ')+title);if(!value)resize(section)}
+  function sync(){const active=document.fullscreenElement===section||fallback===section;focus.textContent=active?'Avsluta fokusläge':'⛶ Fokusläge';focus.setAttribute('aria-pressed',String(active));collapse.disabled=active;resize(section)}
+  function exitFallback(){if(fallback){fallback.classList.remove('deso-focus');fallback=null;panels.forEach(p=>p.sync())}}
+  collapse.onclick=()=>setCollapsed(!body.hidden);
+  top.onclick=async()=>{exitFallback();if(document.fullscreenElement)await document.exitFullscreen();window.scrollTo({top:0,behavior:'smooth'})};
+  focus.onclick=async()=>{if(fallback===section){exitFallback();return}if(document.fullscreenElement){await document.exitFullscreen();return}exitFallback();setCollapsed(false);try{await section.requestFullscreen()}catch{fallback=section;section.classList.add('deso-focus');sync()}};
+  controls.append(top,focus,collapse);h.after(controls); // separate sibling so dynamic heading text cannot destroy controls
+  const head=document.createElement('div');head.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap';h.before(head);head.append(h,controls);
+  section.append(body);section.classList.add('managed-panel');panels.push({sync});
+ }
+ document.addEventListener('fullscreenchange',()=>panels.forEach(p=>p.sync()));
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&fallback){fallback.classList.remove('deso-focus');fallback=null;panels.forEach(p=>p.sync())}});
+})();
