@@ -25,7 +25,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     outputs:
       full: ${{ steps.mode.outputs.full }}
       source: ${{ steps.snapshot.outputs.source }}
@@ -140,6 +140,9 @@ jobs:
         run: curl --fail --location --show-error --retry 2 --max-time 600 -o quartiles.zip 'https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/TAB6684_sv.zip'
       - if: steps.mode.outputs.full == 'true'
         run: python -u scripts/build_quartiles.py quartiles.zip site/data
+      - name: Build versioned demographic statistics
+        if: steps.mode.outputs.full == 'true' || steps.snapshot.outputs.source == 'bootstrap'
+        run: python -u scripts/build_demographic.py site/data
       - name: Download verified DeSO boundaries
         if: steps.mode.outputs.full == 'true'
         run: |
@@ -184,14 +187,14 @@ jobs:
           python -u scripts/test_standalone_views.py
           python -u scripts/test_correlation_page.py
       - name: Refine coverage and geographic detail levels (diagnostic)
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && steps.mode.outputs.full == 'false')
         timeout-minutes: 18
         continue-on-error: true
         run: |
           pip install 'shapely>=2.1,<2.2'
           python -u scripts/audit_coverage_refinement.py site
       - name: Measure browser performance (diagnostic)
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && steps.mode.outputs.full == 'false')
         continue-on-error: true
         timeout-minutes: 18
         run: |
