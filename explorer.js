@@ -896,7 +896,7 @@ async function render(){
  if(timeKey!==lastInlineTimeKey){invalidateTime();lastInlineTimeKey=timeKey}
  if(mapKey!==lastInlineMapKey){invalidateMap();lastInlineMapKey=mapKey}
 if(quartilePage){const nextDeep=filterKey('year','focus','comparison');if(!chartStates.get('deep')?.done||chartStates.get('deep')?.key!==nextDeep){deepSeq++;$('deepTimeRun').disabled=true;$('deepTimeInfo').textContent='Beräkna historik för vald kommun.';Plotly.purge('weightedTimePlot');Plotly.purge('dissimilarityPlot');}}corrSeq++;extraSeq++;invalidatePendingCharts();analysisAxes=null;
- $('export').disabled=true;$('status').textContent='Läser statistik…';
+ $('export').disabled=true;$('status').classList.remove('deso-sr-only');$('status').textContent='Läser statistik…';
  try{
  const [x,y]=await Promise.all([axis('x',year,sex),axis('y',year,sex)]);
  if(token!==seq)return;
@@ -926,7 +926,7 @@ if(quartilePage){const nextDeep=filterKey('year','focus','comparison');if(!chart
  const gd=$('plot');if(gd._axisLockRelayout)gd.removeListener('plotly_relayout',gd._axisLockRelayout);
  gd._axisLockRelayout=()=>{if(scatterUpdating||!lockedRanges||!$('axisLock').checked)return;const r=currentRanges();if(r&&JSON.stringify(r)!==JSON.stringify(lockedRanges))Plotly.relayout(gd,{'xaxis.range':lockedRanges.x,'yaxis.range':lockedRanges.y,'xaxis.autorange':false,'yaxis.autorange':false});};gd.on('plotly_relayout',gd._axisLockRelayout);
  scatterHover.bind();
- $('status').textContent=points.length?'':'Inga gemensamma värden';$('export').disabled=!points.length;page=0;renderTable();analysisAxes={x,y};await refreshActivatedCharts(token);
+ $('status').textContent=points.length.toLocaleString('sv-SE')+' områden med båda värdena · '+groups[1].length+' framhävda · '+year+(points.length?'':' · Inga gemensamma värden');$('status').classList.toggle('deso-sr-only',points.length>0);$('export').disabled=!points.length;page=0;renderTable();analysisAxes={x,y};await refreshActivatedCharts(token);
  }catch(e){if(token!==seq)return;scatterUpdating=false;$('axisLock').disabled=true;unlockAxes();$('status').textContent=e.message;points=[];analysisAxes=null;extraSeq++;corrSeq++;chartStates.clear();if($('corrPlot'))Plotly.purge('corrPlot');Plotly.purge('boxPlot');if(dedicated)Plotly.purge('agePlot');Plotly.purge('histPlot');Plotly.purge('rankPlot');renderTable();$('regStats').textContent='';Plotly.purge('plot')}
 }
 if($('export'))$('export').onclick=async()=>{try{await ensurePapa();const url=URL.createObjectURL(new Blob(['\ufeff',Papa.unparse(points)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='deso-'+$('year').value+'.csv';a.click();URL.revokeObjectURL(url)}catch(e){$('status').textContent=e.message}};
@@ -1082,7 +1082,7 @@ async function renderDeepTime(){
  .r2-item progress{width:100%;height:12px}
  .scatter-frame{position:relative;padding-top:34px}
  .scatter-frame>label{position:absolute;top:3px;left:8px;z-index:2;display:inline-flex!important;flex-direction:row;align-items:center;gap:6px}
- #status:empty{display:none}
+ #status.deso-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
  `;document.head.append(css);
  const plot=$('plot'),reg=$('regression');if(plot&&reg){const frame=document.createElement('div');frame.className='scatter-frame';plot.before(frame);frame.append(reg.closest('label'),plot)}
  const panels=[];let fallback=null;
