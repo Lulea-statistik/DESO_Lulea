@@ -69,7 +69,11 @@ with sync_playwright() as p:
         expect(page.locator("#xs")).to_have_value("standard")
         page.locator("#xs").select_option("age")
         assert "2025" in page.locator("#year option").evaluate_all("(els)=>els.map(e=>e.value)")
-        page.locator("#year").select_option("2025")
+        if filename=="kartor.html":
+            page.locator("#year").select_option("2025")
+        else:
+            expect(page.locator("#year")).to_be_hidden()
+            assert set(page.locator("#year option").evaluate_all("(els)=>els.map(e=>e.value)"))==set(dm["years"])
         page.locator("#sex").select_option("kvinnor")
         cat=dm["sources"]["age"]["categories"][dm["sources"]["age"]["total_index"]]
         page.locator("#xc").select_option(cat)
