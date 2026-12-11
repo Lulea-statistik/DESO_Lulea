@@ -196,7 +196,7 @@ with sync_playwright() as p:
     print("Correlation sex filter: exact coefficients and changed income matrices verified",flush=True)
     # Demographic and combined datasets: independent reconstruction of published columns.
     dm=read("demographic-manifest.json")
-    def demo_columns(year,gender,mode):
+    def demo_columns(year,gender,mode,prefix='2580'):
         pop=read(f"demographic-{year}-{gender}.json");house=read(f"household-{year}.json")
         result=[]
         for topic in ("age","background","birth_region","civil_status","household"):
@@ -205,7 +205,7 @@ with sync_playwright() as p:
                 if i==ti and (mode=="share" or topic not in ("age","household")):continue
                 column={}
                 for code,row in (house if topic=="household" else pop["rows"]).items():
-                    if not code.startswith("2580"):continue
+                    if not code.startswith(prefix):continue
                     if topic=="household":total=row[ti];v=row[i]
                     elif topic=="age":total=row["age"][ti];v=row["age"][i]
                     else:
@@ -272,6 +272,24 @@ with sync_playwright() as p:
             c=demo_columns(str(year),sex,"share")
             expected,n=independent_corr(c[0],c[1])
             equal(v,expected);assert d[1]==n
+    # Full national matrix in the maximum 59-variable mode, every cell independently.
+    page.locator("#corrScope").select_option("comparison")
+    page.locator("#comparison").select_option("all")
+    page.locator("#corrDemoMeasure").select_option("count")
+    page.wait_for_function("()=>document.getElementById('corrPlot').data?.[0]?.x.length===59 && document.getElementById('corrPlot').data[0].customdata[0][0]>1000",timeout=120000)
+    def national_col(data,i):return {k:v[i] for k,v in data.items() if v[i] is not None}
+    national=[national_col(rows,i*len(income["measures"])+income["measures"].index(measure)) for i in range(len(income["components"]))]+[national_col(std,idx+i) for i in range(2)]+[national_col(qr,i) for i in range(len(quartiles["measures"]))]+demo_columns("2024",sex,"count",prefix="")
+    assert len(national)==59
+    verify_demo_matrix("corrPlot",national)
+    print("National maximum correlation matrix verified: 3481 cells, exact r and n",flush=True)
+    # Changing a display mode must not reload the same five annual packages.
+    urls=[];page.on("request",lambda req:urls.append(req.url))
+    page.locator("#corrMode").select_option("absolute")
+    page.wait_for_function("()=>document.getElementById('corrPlot').data?.[0]?.zmin===0",timeout=120000)
+    annual=[u for u in urls if "/data/" in u and u.endswith(".bin")]
+    assert not annual,annual
+    assert page.evaluate("()=>[...cache.keys()].filter(annualStatisticPath).length<=6")
+    print("Combined matrix warm filter: zero new annual package requests, bounded six-package cache",flush=True)
     print("Demographic and combined correlation matrices, geography and annual history verified",flush=True)
     assert not errors,errors
     print("Four standalone correlation matrices: exact Pearson r, n, upper-right opacity and local scope verified",flush=True)

@@ -181,6 +181,7 @@ jobs:
           python -m http.server 8765 --directory site > /tmp/deso-http.log 2>&1 &
           server=$!
           trap 'kill "$server" || true' EXIT
+          python -u scripts/audit_demographic_final.py
           python -u scripts/test_browser.py
           python -u scripts/test_numeric.py
           python -u scripts/test_final_quality.py
