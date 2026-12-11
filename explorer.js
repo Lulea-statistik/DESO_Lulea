@@ -249,7 +249,13 @@ async function renderTime(){
  const weightIdx=src==='standard'&&!count?standard.ages.indexOf(age)*3+standard.measures.indexOf('Antal personer totalt'):src==='quartiles'&&(c.startsWith('Kvartil ')||c==='Medelvärde, tkr')?quartiles.measures.indexOf('Antal personer totalt'):null;
  const weighted=Number.isInteger(weightIdx)&&weightIdx>=0;
  const choices=[{value:'median',label:'Median per DeSO med kvartilintervall'},{value:'mean',label:'Medelvärde per DeSO'},...(count?[{value:'sum',label:src==='household'?'Totalt antal hushåll':'Totalt antal personer'}]:[]),...(weighted?[{value:'weighted',label:'Befolkningsvägt medelvärde (uppskattat)'}]:[])];
- const control=$('timeAggregation');let mode='median';
+ let control=$('timeAggregation');
+ if(!control&&standalone==='time'){
+  const wrap=document.createElement('label');wrap.style.cssText='display:inline-flex;margin:0 12px 8px 0';wrap.textContent='Redovisningsmått';
+  control=document.createElement('select');control.id='timeAggregation';control.onchange=renderTime;wrap.append(control);$('timeRun').before(wrap);
+  const note=$('timePlot').nextElementSibling?.querySelector('small');
+  if(note){note.replaceChildren();const method=document.createElement('span');method.id='timeMethod';note.append(method,document.createTextNode(' Serien bryts mellan 2023 och 2024 på grund av ny DeSO-indelning. Inkomstbelopp visas som publicerade, utan egen prisomräkning. Antal giltiga områden visas i hover.'))}
+ }let mode='median';
  if(control){const old=control.value;opts('timeAggregation',choices,choices.some(o=>o.value===old)?old:'median');mode=control.value;}
  const metric=mode==='median'?'Median per DeSO':mode==='mean'?'Medelvärde per DeSO':mode==='sum'?'Summa av publicerade DeSO-värden':'Befolkningsvägt medelvärde (uppskattat)';
  const results=[[],[]];
