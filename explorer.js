@@ -799,6 +799,7 @@ const activatedGroups=new Set();
 let progressiveObserver=null,progressiveQueue=Promise.resolve();
 function groupRefresh(name){return ({demography:()=>chartGroup('demography',filterKey('year','focus','sex'),renderDemographicProfiles),distribution:refreshDistributions,extra:refreshExtra,correlation:refreshCorrelation,quartile:refreshQuartile,deep:refreshDeep})[name]()}
 function activateChartGroup(name){
+ if(!progressiveGroups[name]?.some(id=>$(id)))return Promise.resolve();
  activatedGroups.add(name);
  const token=seq;
  progressiveQueue=progressiveQueue.catch(()=>{}).then(async()=>{
