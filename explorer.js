@@ -239,6 +239,7 @@ async function renderTime(){
  const src=$(a+'s').value,c=$(a+'c').value,m=$(a+'m').value,age=$(a+'a').value;
  const demo=isDemographic(src)?demographicSpec(src,c,m,sex):null;
  const years=(demo?demo.source.years:src==='quartiles'?quartiles.years:src==='standard'?standard.years:income.years).slice().sort();
+ if($('timeYearCoverage'))$('timeYearCoverage').textContent=years[0]+'–'+years[years.length-1]+' · hela tidsserien';
  const isCount=src==='income'&&c==='Antal personer totalt';
  const title=demo?demo.title:src==='quartiles'?c+' · Inkomstfördelning':src==='standard'?c+' · '+age:isCount?c+' · '+sex:c+' · '+m+' · '+sex;
  const label=municipalities.find(v=>v.value===selected)?.name||selected;
