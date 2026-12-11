@@ -238,6 +238,58 @@ with sync_playwright() as p:
             page.locator("#ys").select_option("income")
             sex_state("Kön",True)
         print("Contextual sex filter and actual sex-specific scatter coordinates verified",filename,flush=True)
+        # Verify demographic columns against the persisted published counts.
+        dm=read("demographic-manifest.json")
+        def demo_col(topic,cat,gender,share):
+            src=dm["sources"][topic];idx=src["categories"].index(cat);ti=src["total_index"]
+            pack=read(f"household-{year}.json" if topic=="household" else f"demographic-{year}-{gender}.json")
+            out={}
+            for code,row in (pack if topic=="household" else pack["rows"]).items():
+                if topic=="household":total=row[ti];v=row[idx]
+                elif topic=="age":total=row["age"][ti];v=row["age"][idx]
+                else:
+                    total=pack["total_overrides"].get(code,{}).get(topic,row["age"][dm["sources"]["age"]["total_index"]])
+                    v=total if idx==ti else row[topic][idx-int(idx>ti)]
+                if v is not None and (not share or (total is not None and total>0)):
+                    out[code]=100*v/total if share else v
+            return out
+        page.locator("#ys").select_option("household")
+        hc=dm["sources"]["household"]["categories"][0]
+        page.locator("#yc").select_option(hc)
+        page.locator("#ym").select_option("Andel (%)")
+        fixed=demo_col("household",hc,"totalt",True)
+        for topic in ("age","background","birth_region","civil_status","household"):
+            page.locator("#xs").select_option(topic)
+            src=dm["sources"][topic]
+            options=page.locator("#xc option").evaluate_all("(els)=>els.map(e=>e.value)")
+            assert options==[v for i,v in enumerate(src["categories"]) if topic in ("age","household") or i!=src["total_index"]]
+            sex_state("Kön (saknar könsuppdelning)" if topic=="household" else "Kön (bara X-axel)",topic!="household")
+            for cat in options:
+                page.locator("#xc").select_option(cat)
+                for measure in (["Antal"] if cat==src["categories"][src["total_index"]] else ["Antal","Andel (%)"]):
+                    if page.locator("#xm").is_enabled():page.locator("#xm").select_option(measure)
+                    expect(page.locator("#axisLock")).to_be_enabled()
+                    gender=page.locator("#sex").input_value()
+                    check_scatter(plot(page,"plot"),demo_col(topic,cat,gender,measure=="Andel (%)"),fixed)
+            if topic!="household":
+                cat=next(v for v in options if v!=src["categories"][src["total_index"]])
+                page.locator("#xc").select_option(cat)
+                page.locator("#xm").select_option("Andel (%)")
+                for gender in dm["sexes"]:
+                    page.locator("#sex").select_option(gender)
+                    expect(page.locator("#axisLock")).to_be_enabled()
+                    check_scatter(plot(page,"plot"),demo_col(topic,cat,gender,True),fixed)
+        page.locator("#ys").select_option("age")
+        sex_state("Kön (bara Y-axel)",True)
+        page.locator("#yc").select_option(dm["sources"]["age"]["categories"][0])
+        page.locator("#xs").select_option("background")
+        sex_state("Kön",True)
+        page.locator("#xc").select_option("utländsk bakgrund")
+        page.locator("#xm").select_option("Andel (%)")
+        page.locator("#sex").select_option("kvinnor")
+        expect(page.locator("#axisLock")).to_be_enabled()
+        check_scatter(plot(page,"plot"),demo_col("background","utländsk bakgrund","kvinnor",True),demo_col("age",dm["sources"]["age"]["categories"][0],"kvinnor",False))
+        print("All 33 demographic variables, counts/shares and contextual sex filters verified",filename,flush=True)
         page.close()
     browser.close()
 (OUT/"numeric-report.json").write_text(json.dumps(results,ensure_ascii=False,indent=2))
