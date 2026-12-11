@@ -194,6 +194,85 @@ with sync_playwright() as p:
         snapshots.append(page.evaluate("()=>document.getElementById('corrIncomePlot').data[0].z"))
     assert any(v!=snapshots[0] for v in snapshots[1:])
     print("Correlation sex filter: exact coefficients and changed income matrices verified",flush=True)
+    # Demographic and combined datasets: independent reconstruction of published columns.
+    dm=read("demographic-manifest.json")
+    def demo_columns(year,gender,mode):
+        pop=read(f"demographic-{year}-{gender}.json");house=read(f"household-{year}.json")
+        result=[]
+        for topic in ("age","background","birth_region","civil_status","household"):
+            src=dm["sources"][topic];ti=src["total_index"]
+            for i,cat in enumerate(src["categories"]):
+                if i==ti and (mode=="share" or topic not in ("age","household")):continue
+                column={}
+                for code,row in (house if topic=="household" else pop["rows"]).items():
+                    if not code.startswith("2580"):continue
+                    if topic=="household":total=row[ti];v=row[i]
+                    elif topic=="age":total=row["age"][ti];v=row["age"][i]
+                    else:
+                        total=pop["total_overrides"].get(code,{}).get(topic,row["age"][dm["sources"]["age"]["total_index"]])
+                        v=total if i==ti else row[topic][i-int(i>ti)]
+                    if v is not None and (mode=="count" or total is not None and total>0):
+                        column[code]=v if mode=="count" else 100*v/total
+                result.append(column)
+        return result
+    def verify_demo_matrix(id,cols):
+        page.wait_for_function("([id,n])=>document.getElementById(id).data?.[0]?.x.length===n",arg=[id,len(cols)],timeout=120000)
+        traces=page.evaluate("(id)=>document.getElementById(id).data",id)
+        for i,x in enumerate(cols):
+            for j,y in enumerate(cols):
+                expected,n=independent_corr(x,y)
+                a,b=traces if j<=i else traces[::-1]
+                assert b["z"][i][j] is None
+                equal(a["z"][i][j],expected)
+                assert a["customdata"][i][j]==n
+    page.locator("#corrDataset").select_option("demographic")
+    assert set(page.locator("#year option").evaluate_all("(els)=>els.map(e=>e.value)"))==set(dm["sources"]["household"]["years"])
+    page.locator("#year").select_option("2025")
+    page.locator("#sex").select_option("kvinnor")
+    expect(page.locator("#corrInfo")).to_contain_text("kvinnor (hushåll: totalt)",timeout=90000)
+    page.wait_for_function("()=>document.getElementById('corrPlot').dataset.sex==='kvinnor' && document.getElementById('corrPlot').data?.[0]?.x.length===31",timeout=120000)
+    cols=demo_columns("2025","kvinnor","share")
+    assert len(cols)==31
+    verify_demo_matrix("corrPlot",cols)
+    for id,lo,hi in [("corrAgePlot",0,17),("corrBackgroundPlot",17,19),("corrBirthPlot",19,22),("corrCivilPlot",22,26),("corrHouseholdPlot",26,31)]:
+        verify_demo_matrix(id,cols[lo:hi])
+    page.locator("#corrDemoMeasure").select_option("count")
+    cols=demo_columns("2025","kvinnor","count")
+    assert len(cols)==33
+    verify_demo_matrix("corrPlot",cols)
+    page.locator("#corrDataset").select_option("combined")
+    expect(page.locator("#year")).to_have_value("2024")
+    page.locator("#corrDemoMeasure").select_option("share")
+    page.wait_for_function("()=>document.getElementById('corrPlot').data?.[0]?.x.length===57",timeout=120000)
+    # Independent mixed coefficients including socioeconomics and all demographic variables.
+    sex="kvinnor";measure=page.locator("#corrMeasure").input_value()
+    rows=read(f"2024-{sex}.json");std=read("standard-2024.json");qr=read("quartiles-2024.json")
+    def col(data,i):return {k:v[i] for k,v in data.items() if k.startswith("2580") and v[i] is not None}
+    mixed=[col(rows,i*len(income["measures"])+income["measures"].index(measure)) for i in range(len(income["components"]))]+[col(std,idx+i) for i in range(2)]+[col(qr,i) for i in range(len(quartiles["measures"]))]+demo_columns("2024",sex,"share")
+    verify_demo_matrix("corrPlot",mixed)
+    page.locator("#corrGeoEnabled").check()
+    page.wait_for_function("()=>document.getElementById('corrGeoDiff').data?.[0]?.x.length===57",timeout=120000)
+    traces=page.evaluate("()=>document.getElementById('corrGeoLocal').data")
+    for i,j in [(0,26),(26,27),(52,56)]:
+        expected,n=independent_corr(mixed[i],mixed[j])
+        active=traces[0 if j<=i else 1]
+        equal(active["z"][i][j],expected)
+        assert active["customdata"][i][j][2]==n
+    page.locator("#corrGeoEnabled").uncheck()
+    page.locator("#corrHistoryFrom").select_option("2011")
+    page.locator("#corrHistoryTo").select_option("2023")
+    labels=page.evaluate("()=>document.getElementById('corrPlot').data[0].x")
+    page.locator("#corrHistoryX").select_option(labels[26])
+    page.locator("#corrHistoryY").select_option(labels[27])
+    page.locator("#corrHistoryRun").click()
+    expect(page.locator("#corrHistoryInfo")).to_contain_text("jämförbara unika variabelpar",timeout=180000)
+    for trace in page.evaluate("()=>document.getElementById('corrHistoryPlot').data"):
+        if trace["legendgroup"]!="local":continue
+        for year,v,d in zip(trace["x"],trace["y"],trace["customdata"]):
+            c=demo_columns(str(year),sex,"share")
+            expected,n=independent_corr(c[0],c[1])
+            equal(v,expected);assert d[1]==n
+    print("Demographic and combined correlation matrices, geography and annual history verified",flush=True)
     assert not errors,errors
     print("Four standalone correlation matrices: exact Pearson r, n, upper-right opacity and local scope verified",flush=True)
     browser.close()
