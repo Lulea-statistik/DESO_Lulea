@@ -28,9 +28,10 @@ with sync_playwright() as p:
     n=check("2024","2580",0);assert n==48
     page.evaluate("()=>Promise.all(Object.keys(progressiveGroups).map(activateChartGroup))")
     page.wait_for_function("()=>['distribution','extra','correlation','quartile','deep'].every(k=>chartStates.get(k)?.done)",timeout=90000)
+    assert not page.evaluate("()=>activatedGroups.has('demography')"),"Absent demographic profile must not activate on quartile page"
     page.evaluate("""()=>{window.chartCalls=[];const original=Plotly.react;Plotly.react=function(id,...args){window.chartCalls.push(typeof id==='string'?id:id.id);return original.call(this,id,...args)}}""")
     page.locator("#regression").check()
-    page.wait_for_function("()=>document.getElementById('plot').data.some(t=>t.mode==='lines') && !scatterUpdating",timeout=90000)
+    page.wait_for_function("()=>document.getElementById('plot').data?.some(t=>t.mode==='lines') && !scatterUpdating",timeout=90000)
     page.wait_for_function("()=>['distribution','extra','correlation','quartile','deep'].every(k=>chartStates.get(k)?.done)",timeout=90000)
     assert page.evaluate("()=>window.chartCalls")==["plot"]
     page.evaluate("()=>window.chartCalls=[]")
