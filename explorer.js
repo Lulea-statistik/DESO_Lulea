@@ -834,6 +834,7 @@ async function render(){
  updateReferenceInfo();
  if(standalone){$('status').textContent='';if(standalone==='correlation'){await renderCorrelation();return;}if(standalone==='time')await renderTime();else await renderMap();return;}
  const token=++seq,year=$('year').value,sex=$('sex').value;
+ if(demoPage&&activatedGroups.has('demography')&&chartStates.get('demography')?.key!==filterKey('year','focus','sex')){demoSeq++;$('demoProfileInfo').textContent='Läser demografiska profiler…';}
  const key=axisKey();if(renderedAxisKey!==null&&key!==renderedAxisKey)unlockAxes('Axellåset återställt eftersom variabelvalet ändrades.');
  scatterUpdating=true;$('axisLock').disabled=true;
  const timeKey=JSON.stringify([axisFilterKey($('timeAxis').value),filterKey('focus','comparison')]);
