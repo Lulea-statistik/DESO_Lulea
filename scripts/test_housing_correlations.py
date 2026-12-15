@@ -83,7 +83,7 @@ with sync_playwright() as p:
     expect(page.locator("#corrDemoMeasure")).to_be_disabled()
     assert set(page.locator("#year option").evaluate_all("(a)=>a.map(e=>e.value)"))==set(housing["years"])
     page.locator("#year").select_option("2025")
-    page.wait_for_function("()=>document.getElementById('corrPlot').data?.[0]?.x.length===4 && document.getElementById('corrTitle').textContent.endsWith('2025')",timeout=120000)
+    page.wait_for_function("()=>document.getElementById('corrPlot').data?.[0]?.x.length===4 && document.getElementById('corrPlot').dataset.year==='2025' && document.getElementById('corrPlot').dataset.correlationDataset==='housing'",timeout=120000)
     matrix(page,"corrPlot",housing_cols("2025","share",lambda k:True))
     matrix(page,"corrHousingPlot",housing_cols("2025","share",lambda k:True))
     page.locator("#corrScope").select_option("local")
