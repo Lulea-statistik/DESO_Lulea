@@ -51,7 +51,7 @@ jobs:
             echo "full=true" >> "$GITHUB_OUTPUT"
           else
             changed=$(git diff --name-only "$BASE" "$HEAD")
-            if grep -Eq '^scripts/(build_[^/]+|compact_income|compress_geodata|check_geography|check_site|check_map_data)\.py$' <<< "$changed"; then
+            if grep -Eq '^scripts/(build_[^/]+|audit_housing|compact_income|compress_geodata|check_geography|check_site|check_map_data)\.py$' <<< "$changed"; then
               echo "full=true" >> "$GITHUB_OUTPUT"
             else
               echo "full=false" >> "$GITHUB_OUTPUT"
@@ -125,6 +125,20 @@ jobs:
         run: pip install openpyxl==3.1.5
       - if: steps.mode.outputs.full == 'true'
         run: python -u scripts/build_names.py site/data
+      - name: Build versioned housing tenure statistics
+        env:
+          FULL_BUILD: ${{ steps.mode.outputs.full }}
+        run: |
+          set -euo pipefail
+          if [[ "$FULL_BUILD" == true || ! -f site/data/housing-manifest.json || ! -f site/data/housing-audit.json ]]; then
+            for table in TAB6258 TAB6638; do
+              curl --fail --location --show-error --retry 2 --connect-timeout 30 --max-time 600 -o "${table}.zip" "https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/${table}_sv.zip"
+            done
+            python -u scripts/build_housing.py TAB6258.zip TAB6638.zip site/data
+            python -u scripts/audit_housing.py site/data
+          else
+            echo "Reusing verified housing data from durable snapshot"
+          fi
       - name: Build verified reference groups
         if: steps.mode.outputs.full == 'true'
         run: |
@@ -144,19 +158,6 @@ jobs:
       - name: Build versioned demographic statistics
         if: steps.mode.outputs.full == 'true' || steps.snapshot.outputs.source == 'bootstrap'
         run: python -u scripts/build_demographic.py site/data
-      - name: Build versioned housing tenure statistics
-        env:
-          FULL_BUILD: ${{ steps.mode.outputs.full }}
-        run: |
-          set -euo pipefail
-          if [[ "$FULL_BUILD" == true || ! -f site/data/housing-manifest.json ]]; then
-            for table in TAB6258 TAB6638; do
-              curl --fail --location --show-error --retry 2 --connect-timeout 30 --max-time 600 -o "${table}.zip" "https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/${table}_sv.zip"
-            done
-            python -u scripts/build_housing.py TAB6258.zip TAB6638.zip site/data
-          else
-            echo "Reusing verified housing data from durable snapshot"
-          fi
       - name: Download verified DeSO boundaries
         if: steps.mode.outputs.full == 'true'
         run: |
