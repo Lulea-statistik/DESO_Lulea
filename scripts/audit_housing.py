@@ -1,4 +1,4 @@
-"""Independent SCB API spot checks of annual housing packages."""
+"""Separate SCB API queries to spot-check stored housing packages by area code."""
 import gzip
 import hashlib
 import itertools
@@ -66,9 +66,9 @@ for table, src in manifest["sources"].items():
         chosen = set(sample(available))
         for code in region_codes:
             match = pattern.fullmatch(code)
-            if match and match.group(1) in chosen:
+            if match and match.group(1).upper() in chosen:
                 assert code not in selected
-                selected[code] = (level, match.group(1))
+                selected[code] = (level, match.group(1).upper())
         assert {k for lev, k in selected.values() if lev == level} == chosen
     query = {"Region": list(selected), cat: cats, "Tid": years}
     if "ContentsCode" in dims:
@@ -95,6 +95,6 @@ for table, src in manifest["sources"].items():
     results[table] = {"tested_cells": tested, "null_cells": nulls, "regions": selected, "years": years}
     print(table, results[table], flush=True)
 
-report = {"method": "Independent SCB PxWeb API 2.0 queries compared with bulk CSV-derived packages. All package SHA256 and gzip round trips verified.", "packages": len(packs), "sources": results}
+report = {"method": "Separate, smaller SCB PxWeb API 2.0 queries compared with API-derived packages; checks extraction, ordering and serialization, not independent source accuracy. All package SHA256 and gzip round trips verified.", "packages": len(packs), "sources": results}
 (root / "housing-audit.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
 print("Housing numeric spot checks passed", flush=True)
