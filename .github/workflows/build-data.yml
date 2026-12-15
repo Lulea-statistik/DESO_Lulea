@@ -6,6 +6,7 @@ on:
     paths:
       - index.html
       - demografi.html
+      - bostadsbestand.html
       - ekonomisk-standard.html
       - inkomstfordelning.html
       - tidsutveckling.html
@@ -166,7 +167,7 @@ jobs:
         run: python -u scripts/build_geodata.py site
       - name: Assemble static site
         run: |
-          cp index.html demografi.html ekonomisk-standard.html inkomstfordelning.html tidsutveckling.html kartor.html korrelationer.html explorer.js site/
+          cp index.html demografi.html bostadsbestand.html ekonomisk-standard.html inkomstfordelning.html tidsutveckling.html kartor.html korrelationer.html explorer.js site/
           touch site/.nojekyll
           du -sh site
           if [ "${{ steps.mode.outputs.full }}" = 'true' ]; then
@@ -199,6 +200,7 @@ jobs:
           python -u scripts/test_quartile_page.py
           python -u scripts/test_standalone_views.py
           python -u scripts/test_demographic_page.py
+          python -u scripts/test_housing_page.py
           python -u scripts/test_correlation_page.py
       - name: Refine coverage and geographic detail levels (diagnostic)
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && steps.mode.outputs.full == 'false')
