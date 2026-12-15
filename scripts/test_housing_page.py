@@ -17,6 +17,9 @@ def check(page,year,prefix):
     valid = {k:r for k,r in rows.items() if all(v is not None for v in r)}
     expect(page.locator("#status")).to_contain_text("områden med båda värdena",timeout=120000)
     assert page.locator("#year").input_value() == year
+    expected_codes = sorted(k for k,r in valid.items() if sum(r)>0)
+    page.wait_for_function("""(keys)=>{const t=document.getElementById('plot').data?.[1];return t?.customdata&&JSON.stringify(t.customdata.map(d=>d[2]).sort())===JSON.stringify(keys)}""",arg=expected_codes,timeout=120000)
+    expect(page.locator("#status")).to_contain_text("· "+year)
     traces = page.evaluate("()=>document.getElementById('plot').data")
     local = traces[1]
     result = {d[2]:(x,y) for d,x,y in zip(local["customdata"],local["x"],local["y"])}
@@ -25,7 +28,8 @@ def check(page,year,prefix):
     for k,(x,y) in result.items():
         close(x,correct[k][0]);close(y,correct[k][1])
     page.locator("#housingProfile").scroll_into_view_if_needed()
-    expect(page.locator("#housingProfileInfo")).to_contain_text(year+" · "+str(len(valid))+" av "+str(len(rows)),timeout=120000)
+    name=next(iter(read("names-"+("2025" if year>="2024" else "2018")+".json")[k][1] for k in rows))
+    expect(page.locator("#housingProfileInfo")).to_contain_text(name+" · "+year+" · "+str(len(valid))+" av "+str(len(rows)),timeout=120000)
     profile = page.evaluate("()=>document.getElementById('housingProfile').data[0]")
     sums = [sum(r[i] for r in valid.values()) for i in range(len(cats))]
     assert profile["x"]==cats
