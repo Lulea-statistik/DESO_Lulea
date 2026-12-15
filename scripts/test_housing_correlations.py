@@ -25,7 +25,7 @@ def housing_cols(year,mode,predicate):
                 col[code]=value if mode=="count" else 100*value/total
         out["Bostadsbestånd: "+cat]=col
     return out
-def mixed_cols(year,sex,measure,age,predicate):
+def mixed_cols(year,sex,measure,age,predicate,mode='share'):
     def col(data,i):return {k:r[i] for k,r in data.items() if predicate(k) and r[i] is not None}
     a=read(f"{year}-{sex}.json");b=read(f"standard-{year}.json");c=read(f"quartiles-{year}.json")
     out={name:col(a,i*len(income["measures"])+income["measures"].index(measure)) for i,name in enumerate(income["components"])}
@@ -35,7 +35,7 @@ def mixed_cols(year,sex,measure,age,predicate):
     for topic,label in [("age","Ålder och folkmängd"),("background","Svensk/utländsk bakgrund"),("birth_region","Födelseregion"),("civil_status","Civilstånd"),("household","Hushållstyp")]:
         source=demo["sources"][topic];ti=source["total_index"]
         for i,category in enumerate(source["categories"]):
-            if i==ti:continue
+            if i==ti and (mode=='share' or topic not in ('age','household')):continue
             values={}
             for k,row in (house if topic=="household" else pop["rows"]).items():
                 if not predicate(k):continue
@@ -43,8 +43,8 @@ def mixed_cols(year,sex,measure,age,predicate):
                 elif topic=="age":total,v=row["age"][ti],row["age"][i]
                 else:
                     total=pop["total_overrides"].get(k,{}).get(topic,row["age"][demo["sources"]["age"]["total_index"]])
-                    v=row[topic][i-int(i>ti)]
-                if v is not None and total is not None and total>0:values[k]=100*v/total
+                    v=total if i==ti else row[topic][i-int(i>ti)]
+                if v is not None and (mode=='count' or total is not None and total>0):values[k]=v if mode=='count' else 100*v/total
             out[label+": "+category]=values
     return out
 def corr(a,b):
@@ -134,6 +134,21 @@ with sync_playwright() as p:
             idx=standard["ages"].index(age)*3
             s={k:row[idx] for k,row in read(f"standard-{yr}.json").items() if predicate(k) and row[idx] is not None}
             expected,n=corr(h,s);equal(r,expected);assert d[1]==n
+    # Full maximum-size national matrix and warm display filter.
+    page.locator("#corrScope").select_option("comparison")
+    page.locator("#comparison").select_option("all")
+    page.locator("#corrDemoMeasure").select_option("count")
+    page.locator("#corrHousingMeasure").select_option("count")
+    page.wait_for_function("()=>document.getElementById('corrPlot').data?.[0]?.x.length===64 && document.getElementById('corrPlot').data[0].customdata[0][0]>1000",timeout=120000)
+    national=mixed_cols("2024",sex,measure,age,lambda k:True,mode="count")|housing_cols("2024","count",lambda k:True)
+    assert len(national)==64
+    matrix(page,"corrPlot",national)
+    n=len(requests)
+    page.locator("#corrMode").select_option("absolute")
+    page.wait_for_function("()=>document.getElementById('corrPlot').data?.[0]?.zmin===0",timeout=120000)
+    assert not [u for u in requests[n:] if "/data/" in u and u.endswith(".bin")]
+    assert page.evaluate("()=>[...cache.keys()].filter(annualStatisticPath).length<=6")
+    print("HOUSING NATIONAL MAXIMUM MATRIX 4096 cells verified; warm filter zero annual requests",flush=True)
     assert not errors,errors
     browser.close()
 print("Housing correlations verified: standalone, mixed 61-variable matrix, scatter, geographic comparison and annual history",flush=True)
