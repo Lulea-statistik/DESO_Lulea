@@ -28,7 +28,9 @@ def check(page, year, category, measure, scope, municipality="2580"):
     assert set(r["code"] for r in observed)==set(expected)
     valid=[v for v in expected.values() if v is not None]
     lo,hi=min(valid),max(valid)
-    labels=page.evaluate("(v)=>v.map(x=>x===null?'Saknat värde':x.toLocaleString('sv-SE',{maximumFractionDigits:2}))",[expected[r["code"]] for r in observed])
+    # Playwright's cross-language transport may encode Python 0.0 as JS -0.
+    # Housing counts and shares are nonnegative; canonicalize signed zero only.
+    labels=page.evaluate("(v)=>v.map(x=>x===null?'Saknat värde':(x===0?0:x).toLocaleString('sv-SE',{maximumFractionDigits:2}))",[expected[r["code"]] for r in observed])
     for row,label in zip(observed,labels):
         v=expected[row["code"]]
         color="#b7bdc5" if v is None else COLORS[2] if hi==lo else COLORS[max(0,min(4,math.floor((v-lo)/((hi-lo)/5))))]
