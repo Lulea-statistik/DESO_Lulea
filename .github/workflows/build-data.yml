@@ -131,10 +131,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$FULL_BUILD" == true || ! -f site/data/housing-manifest.json || ! -f site/data/housing-audit.json ]]; then
-            for table in TAB6258 TAB6638; do
-              curl --fail --location --show-error --retry 2 --connect-timeout 30 --max-time 600 -o "${table}.zip" "https://www.statistikdatabasen.scb.se/Resources/PX/bulk/ssd/sv/${table}_sv.zip"
-            done
-            python -u scripts/build_housing.py TAB6258.zip TAB6638.zip site/data
+            python -u scripts/build_housing.py site/data
             python -u scripts/audit_housing.py site/data
           else
             echo "Reusing verified housing data from durable snapshot"
