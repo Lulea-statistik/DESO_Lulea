@@ -52,7 +52,7 @@ jobs:
             echo "full=true" >> "$GITHUB_OUTPUT"
           else
             changed=$(git diff --name-only "$BASE" "$HEAD")
-            if grep -Eq '^scripts/(build_[^/]+|audit_housing|compact_income|compress_geodata|check_geography|check_site|check_map_data)\.py$' <<< "$changed"; then
+            if grep -Eq '^scripts/(build_[^/]+|audit_housing|audit_education|compact_income|compress_geodata|check_geography|check_site|check_map_data)\.py$' <<< "$changed"; then
               echo "full=true" >> "$GITHUB_OUTPUT"
             else
               echo "full=false" >> "$GITHUB_OUTPUT"
@@ -148,6 +148,11 @@ jobs:
             echo "Reusing verified education data from durable snapshot"
           fi
           python -u scripts/check_education_packages.py site/data
+          if [[ "$FULL_BUILD" == true || ! -f site/data/education-audit.json || ! -f site/data/education-reconciliation.json ]]; then
+            python -u scripts/audit_education.py site/data
+          else
+            echo "Reusing verified education numerical audit from durable snapshot"
+          fi
       - name: Build verified reference groups
         if: steps.mode.outputs.full == 'true'
         run: |
