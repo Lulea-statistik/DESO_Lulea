@@ -130,7 +130,7 @@ jobs:
           FULL_BUILD: ${{ steps.mode.outputs.full }}
         run: |
           set -euo pipefail
-          if [[ "$FULL_BUILD" == true || ! -f site/data/housing-manifest.json || ! -f site/data/housing-audit.json ]]; then
+          if [[ "$FULL_BUILD" == true || ! -f site/data/housing-manifest.json || ! -f site/data/housing-audit.json || ! -f site/data/housing-reconciliation.json ]]; then
             python -u scripts/build_housing.py site/data
             python -u scripts/audit_housing.py site/data
           else
