@@ -10,3 +10,10 @@ SCB:s tabeller BO0104T10N (TAB6258) och BO0104T01N2 (TAB6638) hämtas direkt fr�
 ### Numerisk kontroll av bostadsbestånd
 
 Kontrollskriptet `scripts/audit_housing.py` återhämtar samtliga DeSO- och RegSO-områden i Luleå för alla källår, samt nationella stickprov. Dessutom jämförs kommunvisa summor av DeSO och RegSO med den separata kommunstatistiken TAB824 (BO0104T04), summerad över hustyper. Resultatet sparas i `site/data/housing-reconciliation.json` per år, kommun och upplåtelseform. Avvikelser redovisas utan att källvärden justeras; saknade värden ersätts inte med noll. Skillnader kan bero på geografisk täckning eller ändrad statistikversion och måste utredas innan totalsummor används som jämförelsevärden.
+
+
+### Slutlig kvalitetssäkring av bostadsbestånd (etapp 74)
+
+`scripts/audit_housing_final.py` körs även vid återanvändning av verifierade snapshots, utan nya SCB-anrop. Den kontrollerar samtliga årsvisa DeSO- och RegSO-paket, kontrollsummor, gzip, områdeskoder, källår, kategorier, giltiga värden, nollor, saknade värden samt arkiverade kommunavstämningar. Rapport: `browser-results/housing-final-audit.json`. Referensvärden från TAB824 hämtas på nytt vid fullständiga databyggen genom `audit_housing.py`, inte vid snapshotkontrollen. Skillnader mot kommunstatistik redovisas utan korrigering av källvärden.
+
+Webbläsartesterna omfattar bostadssidan, kartor, tidsutveckling och korrelationsmatriser, inklusive samtliga 4 096 celler i det nationella maximalläget och kontroll av att byte av korrelationsvisning inte hämtar om årspaketen. `scripts/test_housing_performance.py` mäter bostadsspecifika laddningstider, trafik och cache i lokal respektive begränsad nätverksprofil. Resultat sparas som `housing-performance-samples.json` och `housing-performance-summary.json` i browser-results. Tidsmål är diagnostiska, inte publiceringsspärrar; numeriska tester och integritetskontroller måste däremot passera. Analysgränssnittet använder DeSO; RegSO-värden arkiveras och verifieras separat.
