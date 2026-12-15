@@ -137,6 +137,17 @@ jobs:
           else
             echo "Reusing verified housing data from durable snapshot"
           fi
+      - name: Build versioned education statistics
+        env:
+          FULL_BUILD: ${{ steps.mode.outputs.full }}
+        run: |
+          set -euo pipefail
+          if [[ "$FULL_BUILD" == true || ! -f site/data/education-manifest.json ]]; then
+            python -u scripts/build_education.py site/data
+          else
+            echo "Reusing verified education data from durable snapshot"
+          fi
+          python -u scripts/check_education_packages.py site/data
       - name: Build verified reference groups
         if: steps.mode.outputs.full == 'true'
         run: |
