@@ -7,6 +7,8 @@ import json
 import re
 import sys
 import zipfile
+import time
+import urllib.request
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -30,7 +32,45 @@ def dump(path, obj):
     assert gzip.decompress(path.with_suffix(".bin").read_bytes()) == raw
     return {"raw_bytes": len(raw), "gzip_bytes": len(compressed), "sha256": sha(raw)}
 
+def normalise_label(value):
+    return " ".join(value.split()).casefold()
+
+def region_metadata(table, deso_version, regso_version):
+    url = f"https://statistikdatabasen.scb.se/api/v2/tables/{table}/metadata?lang=sv"
+    for attempt in range(5):
+        try:
+            request = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "DeSO-Lulea housing builder"})
+            with urllib.request.urlopen(request, timeout=90) as response:
+                meta = json.load(response)
+            break
+        except (OSError, ValueError):
+            if attempt == 4:
+                raise
+            time.sleep(2 ** (attempt + 1))
+    region = meta["dimension"]["Region"]["category"]
+    labels = region["label"]
+    lookup = defaultdict(set)
+    expected_regso = set()
+    for code, label in labels.items():
+        dm, rm = DESO.fullmatch(code), REGSO.fullmatch(code)
+        if dm:
+            level, canonical = "deso", dm.group(1)
+            assert "_DeSO2025" not in code or deso_version == "2025"
+        elif rm:
+            level, canonical = "regso", rm.group(1)
+            assert "_RegSO2025" not in code or regso_version == "2025"
+            expected_regso.add(canonical)
+        else:
+            level, canonical = "reference", code
+        for alias in (code, label, canonical):
+            lookup[normalise_label(alias)].add((level, canonical))
+    print(table, "SCB metadata RegSO count", len(expected_regso),
+          "RegSO samples", [(k, v) for k, v in labels.items() if REGSO.fullmatch(k)][:5], flush=True)
+    assert 3000 <= len(expected_regso) <= 4000, (table, "metadata RegSO coverage", len(expected_regso))
+    return lookup, expected_regso
+
 def read_source(archive, table, deso_version, regso_version, first, last, expected_deso):
+    region_lookup, expected_regso = region_metadata(table, deso_version, regso_version)
     with zipfile.ZipFile(archive) as z:
         matches = [n for n in z.namelist() if Path(n).name.casefold() == (table + "_sv.csv").casefold()]
         assert len(matches) == 1, (table, z.namelist())
@@ -67,17 +107,21 @@ def read_source(archive, table, deso_version, regso_version, first, last, expect
             measures.add(fields[measure_index].strip())
         years.add(year)
         categories.add(category)
-        dm, rm = DESO.fullmatch(region), REGSO.fullmatch(region)
-        if dm:
-            level, code = "deso", dm.group(1)
-            assert code in expected_deso, (table, year, "unknown DeSO", code)
-            assert "_DeSO2025" not in region or deso_version == "2025"
-        elif rm:
-            level, code = "regso", rm.group(1)
-            assert "_RegSO2025" not in region or regso_version == "2025"
+        matches = region_lookup.get(normalise_label(region), set())
+        if len(matches) == 1:
+            level, code = next(iter(matches))
         else:
-            # Preserve national/municipal/other source rows without treating them as DeSO or RegSO.
-            level, code = "reference", region
+            dm, rm = DESO.fullmatch(region), REGSO.fullmatch(region)
+            if dm and dm.group(1) in expected_deso:
+                level, code = "deso", dm.group(1)
+            elif rm and rm.group(1) in expected_regso:
+                level, code = "regso", rm.group(1)
+            else:
+                raise ValueError((table, "unresolved or ambiguous CSV region", region, sorted(matches)))
+        if level == "deso":
+            assert code in expected_deso, (table, year, "unknown DeSO", code)
+        elif level == "regso":
+            assert code in expected_regso, (table, year, "unknown RegSO", code)
         old_label = source_labels[level].setdefault(code, region)
         assert old_label == region, (table, level, code, old_label, region)
         if value in MISSING:
@@ -95,14 +139,14 @@ def read_source(archive, table, deso_version, regso_version, first, last, expect
         cells[category] = number
     if measure_index is not None:
         assert len(measures) == 1, (table, measures)
-    assert len(categories) == 4, (table, categories)
-    assert {"hyresrätt", "bostadsrätt", "äganderätt"} <= {c.casefold() for c in categories}, (table, categories)
+    assert {c.casefold() for c in categories} == {"hyresrätt", "bostadsrätt", "äganderätt", "uppgift saknas"}, (table, categories)
     # The fourth category must be read from SCB, not assumed to be a published total.
     categories = sorted(categories, key=str.casefold)
     end = last if last is not None else max(map(int, years))
     assert end >= (2025 if last is None else first)
     assert years == set(map(str, range(first, end + 1))), (table, sorted(years))
     print(table, "categories", categories, "years", sorted(years), flush=True)
+    assert set(source_labels['regso']) == expected_regso, (table, 'RegSO codes missing', sorted(expected_regso - set(source_labels['regso']))[:20])
     return data, source_labels, categories, sorted(years), missing, duplicates, source_rows
 
 def build(archives, out):
