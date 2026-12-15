@@ -217,7 +217,7 @@ def build_source(out, manifest, table, px, dv, rv, first, last):
 def build(out):
     out.mkdir(parents=True, exist_ok=True)
     manifest = {
-        "format": "education-tenure-v1", "years": [], "sources": {}, "packages": {},
+        "format": "education-level-v1", "years": [], "sources": {}, "packages": {},
         "policy": "Original SCB population counts by education level (SUN) from PxWeb API 2. Missing cells are null, never zero-filled. The category unknown education is a published count, not a missing cell. No derived totals or rates are stored. Area codes, not names, are authoritative. Do not mix DeSO and RegSO. The age population changes in 2023, and geography changes in 2024.",
         "reference_time": "Calendar year",
         "age_groups": {"through_2022":"25–64", "from_2023":"25–65"},
@@ -233,7 +233,7 @@ def build(out):
     assert manifest["years"] == sorted(set(manifest["years"]))
     assert set(manifest["packages"])=={f"education-{level}-{year}" for year in manifest["years"] for level in ("deso","regso","reference")}|{"education-regso-names-2020","education-regso-names-2025"}
     (out / "education-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    print("Housing build complete:", len(manifest["packages"]), "packages", flush=True)
+    print("Education build complete:", len(manifest["packages"]), "packages", flush=True)
 
 if __name__ == "__main__":
     assert len(sys.argv) == 2, "Usage: build_education.py site/data"
