@@ -204,6 +204,7 @@ jobs:
           python -u scripts/test_housing_maps.py
           python -u scripts/test_housing_time.py
           python -u scripts/test_correlation_page.py
+          python -u scripts/test_housing_correlations.py
       - name: Refine coverage and geographic detail levels (diagnostic)
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && steps.mode.outputs.full == 'false')
         timeout-minutes: 18
