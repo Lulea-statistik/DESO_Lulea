@@ -177,7 +177,7 @@ with sync_playwright() as p:
     a=ts[0 if j<=i else 1]
     equal(a["z"][i][j],None if any(r is None for r,n in endpoints) else endpoints[1][0]-endpoints[0][0])
     assert a["customdata"][i][j][2:]==[n for r,n in endpoints]
-    # National maximum-size matrix, all education-related cells and warm display filter.
+    # National maximum-size matrix: verify every signed and absolute cell independently.
     page.locator("#corrScope").select_option("comparison")
     page.locator("#comparison").select_option("all")
     page.locator("#corrDemoMeasure").select_option("count")
@@ -188,17 +188,33 @@ with sync_playwright() as p:
     assert len(national)==71
     ts=traces(page,"corrPlot");labels=ts[0]["x"]
     assert set(labels)==set(national)
+    expected={}
     for i,x in enumerate(labels):
-        for j,y in enumerate(labels):
-            if not (x.startswith("Utbildningsnivå: ") or y.startswith("Utbildningsnivå: ")):continue
-            a,b=ts if j<=i else ts[::-1]
-            r,n=corr(national[x],national[y]);equal(a["z"][i][j],r)
-            assert a["customdata"][i][j]==n and b["z"][i][j] is None
+        for j in range(i+1):
+            r,n=corr(national[x],national[labels[j]])
+            expected[i,j]=expected[j,i]=(r,n)
+    def verify_national(ts,absolute):
+        max_error=0
+        for i,x in enumerate(labels):
+            for j,y in enumerate(labels):
+                a,b=ts if j<=i else ts[::-1]
+                r,n=expected[i,j]
+                target=abs(r) if absolute and r is not None else r
+                actual=a["z"][i][j];equal(actual,target)
+                assert a["customdata"][i][j]==n and b["z"][i][j] is None
+                if target is not None:max_error=max(max_error,abs(actual-target))
+        return max_error
+    signed_error=verify_national(ts,False)
     n=len(requests)
     page.locator("#corrMode").select_option("absolute")
     page.wait_for_function("()=>document.getElementById('corrPlot').data?.[0]?.zmin===0",timeout=180000)
     assert not [u for u in requests[n:] if "/data/" in u and u.endswith(".bin")]
+    absolute_error=verify_national(traces(page,"corrPlot"),True)
     assert page.evaluate("()=>[...cache.keys()].filter(annualStatisticPath).length<=7")
+    report={"year":"2024","variables":len(labels),"signed_cells":len(expected),"absolute_cells":len(expected),"undefined_cells":sum(r is None for r,n in expected.values()),"max_signed_error":signed_error,"max_absolute_error":absolute_error,"warm_annual_requests":0}
+    out=Path("browser-results");out.mkdir(exist_ok=True)
+    (out/"education-national-matrix.json").write_text(json.dumps(report,indent=2))
+    print("EDUCATION NATIONAL MAXIMUM MATRIX",json.dumps(report),flush=True)
     assert all(u.endswith(".bin") for u in requests if "/data/education-deso-" in u)
     assert not any("/geo/" in u or "leaflet" in u for u in requests)
     assert not errors,errors
