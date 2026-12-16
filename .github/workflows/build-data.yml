@@ -223,6 +223,7 @@ jobs:
           python -u scripts/test_housing_maps.py
           python -u scripts/test_education_maps.py
           python -u scripts/test_housing_time.py
+          python -u scripts/test_education_time.py
           python -u scripts/test_correlation_page.py
           python -u scripts/test_housing_correlations.py
       - name: Refine coverage and geographic detail levels (diagnostic)
