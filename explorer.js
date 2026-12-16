@@ -202,7 +202,9 @@ async function renderMap(){
  }}).addTo(mapInstance);
  mapGeometryKey=geometryKey;mapFeatures=features;
  }
- mapInstance.invalidateSize();if(!reuse||!wasVisible)mapInstance.fitBounds(mapLayer.getBounds(),{padding:[15,15],maxZoom:12});
+ // Scope changes must not leave a running zoom animation that can override a subsequent user zoom.
+ mapInstance.invalidateSize({animate:false,pan:false});
+ if(!reuse||!wasVisible){mapInstance.stop();mapInstance.fitBounds(mapLayer.getBounds(),{padding:[15,15],maxZoom:12,animate:false});}
  const legend=$('mapLegend');
  const addLegend=(c,label)=>{const span=document.createElement('span');span.style.cssText='display:inline-flex;align-items:center;gap:6px;margin:6px 12px 6px 0';const sw=document.createElement('span');sw.style.cssText='display:inline-block;width:18px;height:12px;background:'+c;span.append(sw,document.createTextNode(label));legend.append(span)};
  if(valid.length){if(width===0)addLegend(mapColors[2],fmt(lo));else for(let i=0;i<5;i++)addLegend(mapColors[i],fmt(lo+i*width)+' – '+fmt(i===4?hi:lo+(i+1)*width))}

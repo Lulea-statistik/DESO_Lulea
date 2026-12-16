@@ -116,10 +116,31 @@ with sync_playwright() as p:
     check(page,latest,"total","Antal personer","fa")
     expect(page.locator("#mapInfo")).to_contain_text("Översiktsgeometri")
     # Zoom-driven original detail must not introduce members outside FA25.
+    page.wait_for_function("()=>viewportDetail!==null&&!mapInstance._animatingZoom",timeout=30000)
+    page.evaluate("()=>{mapInstance.stop();mapInstance.setView([65.6,22.1],5,{animate:false});}")
+    expect(page.locator("#mapDetailInfo")).to_contain_text("Zooma in",timeout=30000)
+    assert page.evaluate("()=>mapInstance.getZoom()")==5
     page.evaluate("()=>{mapInstance.setView([65.6,22.1],10,{animate:false});}")
+    assert page.evaluate("()=>mapInstance.getZoom()")==10
+    print("FA viewport zoom:",page.evaluate("()=>({zoom:mapInstance.getZoom(),counties:viewportDetail.counties,token:viewportDetail.token,mapSeq})"),flush=True)
     expect(page.locator("#mapDetailInfo")).to_contain_text("Fullständig originalgeometri",timeout=120000)
-    detail=page.evaluate("()=>viewportDetail.layer.getLayers().map(l=>l.feature.properties.desokod)")
-    assert detail and all(groups["fa"].get(k[:4],{}).get("id")==groups["fa"]["2580"]["id"] for k in detail)
+    assert page.evaluate("()=>!mapInstance.hasLayer(mapLayer)&&mapInstance.hasLayer(viewportDetail.layer)")
+    detail=page.evaluate("()=>viewportDetail.layer.getLayers().map(l=>({code:l.feature.properties.desokod,feature:l.feature,color:l.options.fillColor}))")
+    counties={r["code"][:2] for r in detail}
+    assert "25" in counties
+    expected={}
+    for county in counties:
+        fc=json.loads(Path(f"site/geo/deso-2025-{county}.json").read_text())
+        for f in fc["features"]:
+            k=f["properties"]["desokod"]
+            if groups["fa"].get(k[:4],{}).get("id")==groups["fa"]["2580"]["id"]:
+                expected[k]=f
+    assert len(detail)==len(expected) and {r["code"] for r in detail}==set(expected)
+    overview_colors=page.evaluate("()=>Object.fromEntries(mapLayer.getLayers().map(l=>[l.feature.properties.desokod,l.options.fillColor]))")
+    for r in detail:
+        assert r["feature"]==expected[r["code"]]
+        assert r["color"]==overview_colors[r["code"]]
+    print("FA viewport detail: filtered original polygons and matching colors verified",flush=True)
     page.locator("#mapFullDetail").check()
     # Title is the same when quality mode alone changes; await completed status.
     expect(page.locator("#mapInfo")).to_contain_text("Fullständig geometri",timeout=180000)
