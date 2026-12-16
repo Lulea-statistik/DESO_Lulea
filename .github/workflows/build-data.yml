@@ -7,6 +7,7 @@ on:
       - index.html
       - demografi.html
       - bostadsbestand.html
+      - utbildningsniva.html
       - ekonomisk-standard.html
       - inkomstfordelning.html
       - tidsutveckling.html
@@ -183,7 +184,7 @@ jobs:
         run: python -u scripts/build_geodata.py site
       - name: Assemble static site
         run: |
-          cp index.html demografi.html bostadsbestand.html ekonomisk-standard.html inkomstfordelning.html tidsutveckling.html kartor.html korrelationer.html explorer.js site/
+          cp index.html demografi.html bostadsbestand.html utbildningsniva.html ekonomisk-standard.html inkomstfordelning.html tidsutveckling.html kartor.html korrelationer.html explorer.js site/
           touch site/.nojekyll
           du -sh site
           if [ "${{ steps.mode.outputs.full }}" = 'true' ]; then
@@ -218,6 +219,7 @@ jobs:
           python -u scripts/test_standalone_views.py
           python -u scripts/test_demographic_page.py
           python -u scripts/test_housing_page.py
+          python -u scripts/test_education_page.py
           python -u scripts/test_housing_maps.py
           python -u scripts/test_housing_time.py
           python -u scripts/test_correlation_page.py
