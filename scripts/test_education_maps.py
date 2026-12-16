@@ -116,7 +116,7 @@ with sync_playwright() as p:
     check(page,latest,"total","Antal personer","fa")
     expect(page.locator("#mapInfo")).to_contain_text("Översiktsgeometri")
     # Zoom-driven original detail must not introduce members outside FA25.
-    page.evaluate("()=>mapInstance.setView([65.6,22.1],10)")
+    page.evaluate("()=>{mapInstance.setView([65.6,22.1],10,{animate:false});}")
     expect(page.locator("#mapDetailInfo")).to_contain_text("Fullständig originalgeometri",timeout=120000)
     detail=page.evaluate("()=>viewportDetail.layer.getLayers().map(l=>l.feature.properties.desokod)")
     assert detail and all(groups["fa"].get(k[:4],{}).get("id")==groups["fa"]["2580"]["id"] for k in detail)
@@ -137,6 +137,7 @@ with sync_playwright() as p:
     check(page,latest,"total","Antal personer","local","2582")
     page.locator("#xs").select_option("standard")
     expect(page.locator("#mapEducationInfo")).to_be_hidden()
+    expect(page.locator("#mapRun")).to_be_enabled(timeout=120000)
     assert not any("plotly" in u for u in requests)
     assert not errors,errors
     page.goto("http://127.0.0.1:8765/kartor.html?source=education")
