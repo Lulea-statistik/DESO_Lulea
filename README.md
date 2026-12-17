@@ -57,3 +57,25 @@ Separat utbildningsmatris eller kombinerad matris med samtliga källor, i antal 
 Utbildningsmatristestet verifierar samtliga 5 041 värden och parvisa n i nationalmatrisen (71 variabler), i tecknat och absolut läge, med oberoende Pearsonberäkning samt kontroll av att visningsbytet inte hämtar nya årspaket. Resultat: `education-national-matrix.json`. Övriga numeriska utbildningswebbläsartester täcker analyssida, kartor och tidsutveckling. Alla numeriska kontroller är publiceringsspärrar.
 
 `scripts/test_education_performance.py` mäter samtliga fyra utbildningsingångar, nationell översiktskarta och kombinerade matriser vid lokal respektive begränsad nätverksprofil (100 ms, 10 Mbit/s), två försök per profil. Kall start, progressiv profil, varm filterändring, överförda byte, statistik-/geometriförfrågningar och cacheposter dokumenteras i `education-performance-samples.json` och `education-performance-summary.json`. Tidsmål är diagnostiska och inte publiceringsspärrar. Underlaget gäller DeSO, medan RegSO och officiella referenser verifieras separat. SCB:s åldersbrott 2023 och DeSO-brott 2024 kvarstår.
+
+
+## Arbetsmarknad och sysselsättning – BAS (etapp 82)
+
+SCB AM0210, årligt register efter bostadens belägenhet, från 2020. Källornas metadata hämtades och kontrollades 2026-12-17. [BAS](https://www.scb.se/am0210) och [DeSO i Statistikdatabasen](https://www.scb.se/deso) ger officiell dokumentation.
+
+| Område | DeSO/RegSO (aktuellt uttag) | Kommun/län/rike (separat uttag) | Arkiverad äldre tabell (2020–2023) |
+|---|---|---|---|
+| Arbetsmarknadsstatus | TAB6680 | TAB3200 | TAB5551 |
+| Näringsgren SNI 2007 | TAB6681 | TAB3204 | TAB5199 |
+| Sektor | TAB6682 | TAB3260 | TAB4573 |
+
+De tre aktuella småområdestabellerna har både äldre koder och koder med suffix `_DeSO2025`/`_RegSO2025`; välj rätt version per år (2020–2023: DeSO 2018/RegSO 2020; 2024–: DeSO/RegSO 2025). Koder kontrolleras exakt mot tidigare verifierade geografipaket. De aktuella metadatauppsättningarna omfattar 5 984/6 160 DeSO, 3 363 RegSO för vardera versionen och 312 separata referensregioner. Historiska arkivtabeller anges för kommande jämförelse, men blandas inte automatiskt med den aktuella publiceringen.
+
+`scripts/build_bas.py` lagrar årspaket `bas-{status|industry|sector}-{deso|regso|reference}-{år}.json` och identiska gzip-komprimerade `.bin`-filer, ett manifest med SHA256, källmetadata, exakta kolumnaxlar, källkoder, etiketter och täckning. `axis_order` anger kolumnordningen (kartesisk produkt av motsvarande `axes`-värden, sista axeln varierar snabbast). `rows` innehåller publicerade antal och `status` eventuella ursprungliga SCB-cellstatusar per kod och nollbaserat kolumnindex. Null är aldrig noll. Inga andelar ingår ännu. 54 paket för sex år, tre teman och tre geografiska nivåer. Alla tabeller måste ha samma sammanhängande årstäckning eller bygget stoppas.
+
+- Status: alla tre könsval och sju publicerade åldersgrupper; 20–64 rekommenderas som fast jämförelsepopulation över tid. 16–66/20–66 införs från referensåret 2026; stickprov för 2025 visar null på småområdesnivå men publicerade nollor i rikstabellen. Bevara källvärdena men exkludera dessa ålder–år-kombinationer i kommande analyser. DeSO/RegSO har fem publicerade mått (sysselsatta, arbetslösa, arbetskraft, utanför arbetskraften och totalt). Referenstabellen har i stället separata antal studerande, pensionärer, sjuka och övriga utanför arbetskraften; motsvarande total utanför arbetskraften och andelar ska granskas i nästa etapp.
+- Näringsgren: samtliga 17 publicerade kategorier inklusive total och okänd näringsgren, 15–74 år, efter bostadens belägenhet.
+- Sektor: total, näringsliv och offentlig förvaltning, 15–74 år, efter bostadens belägenhet. SCB:s småområdestabell inkluderar även ej klassificerbara i näringslivet; referensdefinitionen måste avstämmas separat. Inga arbetsställebaserade värden hämtas. Födelseregion totalt för officiella referenser.
+- SCB:s statistiska sekretesskydd innebär att summeringar av delar inte alltid överensstämmer med publicerade totaler. Officiell referens är inte en summering av DeSO/RegSO. Geografin bryts 2023/2024, och pensionsåldersförändringar kräver fast åldersgrupp i jämförelser.
+
+`scripts/check_bas_packages.py` kontrollerar alla paket, kolumnordning, datatyper, null, cellstatus, geografiska koder, komprimering och SHA256 efter både fullbyggnad och återställning av verifierad release. Fullständiga paket tillverkas i GitHub Actions och ingår efter godkända kontroller och merge i befintlig beständig verified-data-release. `--sample` är endast för diagnostik och avvisas av produktionskontrollen. Nästa etapp är ny numerisk API-verifiering och geografiska avstämningar inklusive sekretessrelaterade skillnader; ingen ny analyssida publiceras i denna etapp.
