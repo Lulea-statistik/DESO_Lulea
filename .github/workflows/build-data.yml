@@ -154,6 +154,17 @@ jobs:
           else
             echo "Reusing verified education numerical audit from durable snapshot"
           fi
+      - name: Build versioned BAS resident-side statistics
+        env:
+          FULL_BUILD: ${{ steps.mode.outputs.full }}
+        run: |
+          set -euo pipefail
+          if [[ "$FULL_BUILD" == true || ! -f site/data/bas-manifest.json ]]; then
+            python -u scripts/build_bas.py site/data
+          else
+            echo "Reusing verified BAS data from durable snapshot"
+          fi
+          python -u scripts/check_bas_packages.py site/data
       - name: Build verified reference groups
         if: steps.mode.outputs.full == 'true'
         run: |
