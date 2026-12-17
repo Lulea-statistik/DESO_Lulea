@@ -212,6 +212,7 @@ jobs:
           trap 'kill "$server" || true' EXIT
           python -u scripts/audit_demographic_final.py
           python -u scripts/audit_housing_final.py
+          python -u scripts/audit_education_final.py
           python -u scripts/test_browser.py
           python -u scripts/test_numeric.py
           python -u scripts/test_final_quality.py
@@ -252,6 +253,15 @@ jobs:
           server=$!
           trap 'kill "$server" || true' EXIT
           python -u scripts/test_housing_performance.py
+      - name: Measure education browser performance (diagnostic)
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && steps.mode.outputs.full == 'false')
+        continue-on-error: true
+        timeout-minutes: 18
+        run: |
+          python -m http.server 8765 --directory site > /tmp/deso-education-perf-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          python -u scripts/test_education_performance.py
       - name: Remove uncompressed geometry after reference tests
         run: |
           python -u scripts/compress_geodata.py site --prune
