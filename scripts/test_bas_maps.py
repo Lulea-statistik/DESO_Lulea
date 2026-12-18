@@ -107,17 +107,19 @@ with sync_playwright() as p:
     page.locator("#xc").select_option("550")
     page.locator("#xm").select_option("Andel (%)")
     check(page,y,"sector","550","15-74","kvinnor",True)
-    for scope in ("county","fa","skr","all"):
+    # Verify viewport detail before the much larger national overview, as in the
+    # education map test. Do not retain nationwide canvas layers during zoom tests.
+    for scope in ("county","fa"):
         page.locator("#mapScope").select_option(scope)
         check(page,y,"sector","550","15-74","kvinnor",True,scope)
     expect(page.locator("#mapInfo")).to_contain_text("Översiktsgeometri")
-    assert page.evaluate("()=>mapLayer.getLayers().length")==6160
-    page.locator("#mapScope").select_option("fa")
-    check(page,y,"sector","550","15-74","kvinnor",True,"fa")
     page.wait_for_function("()=>viewportDetail!==null&&!mapInstance._animatingZoom",timeout=30000)
     page.evaluate("()=>{mapInstance.stop();mapInstance.setView([65.6,22.1],5,{animate:false})}")
     expect(page.locator("#mapDetailInfo")).to_contain_text("Zooma in",timeout=30000)
-    page.evaluate("()=>mapInstance.setView([65.6,22.1],10,{animate:false})")
+    assert page.evaluate("()=>mapInstance.getZoom()")==5
+    # setView returns the Leaflet map itself; do not serialize that object to Python.
+    page.evaluate("()=>{mapInstance.setView([65.6,22.1],10,{animate:false});}")
+    assert page.evaluate("()=>mapInstance.getZoom()")==10
     expect(page.locator("#mapDetailInfo")).to_contain_text("Fullständig originalgeometri",timeout=120000)
     assert page.evaluate("()=>!mapInstance.hasLayer(mapLayer)&&mapInstance.hasLayer(viewportDetail.layer)")
     detail=page.evaluate("()=>viewportDetail.layer.getLayers().map(l=>({feature:l.feature,color:l.options.fillColor}))")
@@ -135,6 +137,11 @@ with sync_playwright() as p:
     check(page,y,"sector","550","15-74","kvinnor",True,"fa")
     page.locator("#mapFullDetail").uncheck()
     expect(page.locator("#mapInfo")).to_contain_text("Översiktsgeometri",timeout=180000)
+    for scope in ("skr","all"):
+        page.locator("#mapScope").select_option(scope)
+        check(page,y,"sector","550","15-74","kvinnor",True,scope)
+    expect(page.locator("#mapInfo")).to_contain_text("Översiktsgeometri")
+    assert page.evaluate("()=>mapLayer.getLayers().length")==6160
     page.locator("#mapScope").select_option("local")
     page.locator("#focusSearch").fill("Boden");page.get_by_role("option",name="Boden",exact=True).click()
     check(page,y,"sector","550","15-74","kvinnor",True,"local","2582",original=True)
