@@ -58,9 +58,10 @@ function updateBasMeasure(a){
 }
 function configureBas(a,initial){
  const kind=basKind($(a+'s').value),c=$(a+'c'),m=$(a+'m');
+ const priorRole=c.value;
  const cats=basCategories(kind),fallback=kind==='status'?(a==='x'?'employed':'unemployed'):kind==='industry'?'B+C':'030';
  opts(a+'c',Object.entries(cats).map(([value,label])=>({value,label})),!initial&&Object.hasOwn(cats,c.value)?c.value:fallback);
- opts(a+'m',['Antal personer','Andel (%)'],initial?'Andel (%)':m.value||'Andel (%)');
+ opts(a+'m',['Antal personer','Andel (%)'],initial||!Object.hasOwn(cats,priorRole)?'Andel (%)':m.value||'Andel (%)');
  updateBasMeasure(a); c.style.backgroundColor='';updateSexFilter();
 }
 async function basAxis(a,year,sex){
@@ -69,7 +70,7 @@ async function basAxis(a,year,sex){
  if(basValidAge(age,year))for(const [code,row] of Object.entries(p.rows)){
   const v=basValue(basPair(p,row,kind,role,sex,age,'deso'),share);if(v!==null)values.set(code,v);
  }
- return {values,title:basLabel(kind,role,share)+' · '+(share?'%':'Antal personer')+' · '+age.replace('-','–')+' år · '+sex,source:bas.packages['bas-'+kind+'-deso-'+year].source,group:sex};
+ return {values,title:basLabel(kind,role,share)+' · '+(share?'%':'Antal personer')+' · '+age.replace('-','–')+' år · '+sex,source:bas.packages['bas-'+kind+'-deso-'+year].source,geographyVersion:bas.packages['bas-'+kind+'-deso-'+year].geography_version,areaCodes:new Set(Object.keys(p.rows)),group:sex};
 }
 function basProfileControls(){
  const kind=$('basTheme').value,year=$('year').value,age=$('basAge'),old=age.value;

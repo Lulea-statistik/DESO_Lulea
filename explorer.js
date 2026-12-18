@@ -141,6 +141,13 @@ async function renderMap(){
  $('mapEducationInfo').hidden=!isEducation;
  if(isEducation){const source=educationSource(year);$('mapEducationInfo').textContent='SCB '+source.table+' · '+source.age_by_year[year]+' år · DeSO '+source.deso_version+'. Åldersbrott 2023 (25–64 → 25–65 år); geografibrott 2024 (DeSO 2018 → 2025). Könsuppdelning saknas.';}
  }
+ if($('mapBasInfo')){
+ const selectedBas=isBas($(a+'s').value);
+ $('mapBasInfo').hidden=!selectedBas;
+ if(selectedBas){const kind=basKind($(a+'s').value),age=$(a+'a').value,role=$(a+'c').value,share=$(a+'m').value==='Andel (%)',source=bas.packages['bas-'+kind+'-deso-'+year];
+ const denom=share?(kind==='status'?(role==='unemployed'?'Arbetslöshet: arbetskraften som nämnare.':'Befolkningen som nämnare.'):'Publicerat antal sysselsatta som nämnare.'):'Publicerat antal personer.';
+ $('mapBasInfo').textContent='SCB '+source.source+' · '+age.replace('-','–')+' år · '+sex+' · DeSO '+source.geography_version+'. '+denom+' Statistik efter bostadens belägenhet. Geografibrott 2024.';}
+ }
  $('mapRun').disabled=true;$('mapInfo').textContent=reuse?'Uppdaterar statistik…':'Läser statistik och geometrier…';
  $('mapLegend').replaceChildren();
  if(!reuse&&mapLayer){mapLayer.remove();mapLayer=null;mapGeometryKey=null;mapFeatures=null}
@@ -177,6 +184,12 @@ async function renderMap(){
  }
  if(!features.length)throw Error('Inga geometrier för valt kartområde.');
  if($(a+'s').value==='education'&&educationSource(year).deso_version!==version)throw Error('Utbildningspaketets och kartans geografiversioner skiljer sig.');
+ if(isBas($(a+'s').value)){
+ if(stat.geographyVersion!==version)throw Error('Arbetsmarknadspaketets och kartans geografiversioner skiljer sig.');
+ const expected=[...stat.areaCodes].filter(code=>withinReference(code,scope,selected));
+ const observed=new Set(features.map(f=>f.properties.desokod));
+ if(expected.length!==features.length||observed.size!==features.length||expected.some(code=>!observed.has(code)))throw Error('Arbetsmarknadspaketets och kartans områdeskoder skiljer sig.');
+ }
  const valid=features.map(f=>stat.values.get(f.properties.desokod)).filter(Number.isFinite);
  const lo=valid.length?Math.min(...valid):0,hi=valid.length?Math.max(...valid):0;
  const width=(hi-lo)/5;
@@ -215,7 +228,7 @@ async function renderMap(){
  $('mapTitle').textContent='Geografisk fördelning – '+stat.title+' ('+year+')';
  $('mapInfo').textContent=features.length.toLocaleString('sv-SE')+' DeSO · '+valid.length.toLocaleString('sv-SE')+' med giltigt värde · DeSO '+version+(overview?' · Översiktsgeometri (25 m, bevarad yttergräns)':' · Fullständig geometri');
  if(groupScope)$('mapInfo').textContent+=' · '+referenceLabel(scope,selected);
- if($(a+'s').value==='education')$('mapInfo').textContent+=' · SCB '+stat.source;
+ if($(a+'s').value==='education'||isBas($(a+'s').value))$('mapInfo').textContent+=' · SCB '+stat.source;
  if(overview){
  const quality=await load('geo/overview/quality.json');
  if(token!==mapSeq)return;
@@ -879,7 +892,7 @@ function updateAvailableYears(initial=false){
  const yearsFor=src=>isBas(src)?bas.years:src==='education'?education.years:src==='housing'?housing.years:isDemographic(src)?demographic.sources[src].years:src==='income'?income.years:src==='standard'?standard.years:quartiles.years;
  const years=yearsFor(sources[0]).filter(y=>sources.every(src=>yearsFor(src).includes(y))).slice().sort().reverse();
  const old=$('year').value;
- opts('year',years,initial&&(demoPage||housingPage||educationPage||basPage||standalone==='map'&&sources[0]==='education')?years[0]:years.includes(old)?old:years[0]);
+ opts('year',years,initial&&(demoPage||housingPage||educationPage||basPage||standalone==='map'&&(sources[0]==='education'||isBas(sources[0])))?years[0]:years.includes(old)?old:years[0]);
 }
 function updateSexFilter(){
  const el=$('sex'),label=el.closest('label').querySelector('span');
@@ -1134,7 +1147,7 @@ if($('export'))$('export').onclick=async()=>{try{await ensurePapa();const url=UR
  // Await both concurrently and handle library failure without an unhandled rejection.
  const [metadata]=await Promise.all([Promise.all(['manifest.json','standard-manifest.json','quartiles-manifest.json','names-2018.json','names-2025.json','reference-groups.json','demographic-manifest.json'].map(p=>load('data/'+p))),plotLibrary]);
  [income,standard,quartiles,names['2018'],names['2025'],referenceGroups,demographic]=metadata;
- if(basPage)[bas,basUI]=await Promise.all([load('data/bas-manifest.json'),load('data/bas-ui.json')]);
+ if(basPage||standalone==='map')[bas,basUI]=await Promise.all([load('data/bas-manifest.json'),load('data/bas-ui.json')]);
  if(basPage||educationPage||standalone==='map'||standalone==='time'||standalone==='correlation')education=await load('data/education-manifest.json');
  if(basPage||educationPage||housingPage||standalone==='map'||standalone==='time'||standalone==='correlation')housing=await load('data/housing-manifest.json');
  opts('year',income.years.filter(y=>standard.years.includes(y)&&quartiles.years.includes(y)).reverse());opts('sex',income.sexes,'totalt');const mun=new Map();for(const lookup of Object.values(names))for(const [code,entry] of Object.entries(lookup)){const id=code.slice(0,4);mun.set(id,entry[1])}
@@ -1152,10 +1165,10 @@ if($('export'))$('export').onclick=async()=>{try{await ensurePapa();const url=UR
  $('corrGeoEnabled').onchange=()=>{$('corrGeoSection').hidden=!$('corrGeoEnabled').checked;render()};
  ready=true;await render();return;
  }
- for(const a of standalone?['x']:['x','y']){opts(a+'s',[...(dedicated?[{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]:[{value:'income',label:'Inkomststruktur'},{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]),...Object.entries(demographicTopics).map(([value,label])=>({value,label:'Demografi: '+label})),...(basPage?Object.entries(basThemes).map(([k,label])=>({value:'bas-'+k,label:'Arbetsmarknad: '+label})):[]),...((basPage||educationPage||standalone==='map'||standalone==='time')?[{value:'education',label:'Utbildningsnivå'}]:[]),...((basPage||educationPage||housingPage||standalone==='map'||standalone==='time')?[{value:'housing',label:'Bostadsbestånd'}]:[])]);if(quartilePage)$(a+'s').value='quartiles';if(standalone)$(a+'s').value=(standalone==='map'||standalone==='time')&&new URLSearchParams(location.search).get('source')==='education'?'education':'standard';if(demoPage)$(a+'s').value=a==='x'?'age':'background';if(housingPage)$(a+'s').value='housing';if(educationPage)$(a+'s').value='education';if(basPage)$(a+'s').value='bas-status';configure(a,true)}
+ for(const a of standalone?['x']:['x','y']){opts(a+'s',[...(dedicated?[{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]:[{value:'income',label:'Inkomststruktur'},{value:'standard',label:'Ekonomisk standard'},{value:'quartiles',label:'Inkomstfördelning'}]),...Object.entries(demographicTopics).map(([value,label])=>({value,label:'Demografi: '+label})),...((basPage||standalone==='map')?Object.entries(basThemes).map(([k,label])=>({value:'bas-'+k,label:'Arbetsmarknad: '+label})):[]),...((basPage||educationPage||standalone==='map'||standalone==='time')?[{value:'education',label:'Utbildningsnivå'}]:[]),...((basPage||educationPage||housingPage||standalone==='map'||standalone==='time')?[{value:'housing',label:'Bostadsbestånd'}]:[])]);if(quartilePage)$(a+'s').value='quartiles';if(standalone){const requested=new URLSearchParams(location.search).get('source');$(a+'s').value=standalone==='map'&&(requested==='bas'||isBas(requested))?(requested==='bas'?'bas-status':requested):(standalone==='map'||standalone==='time')&&requested==='education'?'education':'standard';}if(demoPage)$(a+'s').value=a==='x'?'age':'background';if(housingPage)$(a+'s').value='housing';if(educationPage)$(a+'s').value='education';if(basPage)$(a+'s').value='bas-status';configure(a,true)}
  if(demoPage){$('yc').value='utländsk bakgrund';updateDemographicMeasure('y');$('ym').value='Andel (%)';}updateAvailableYears(true);
- if(basPage){for(const a of ['x','y'])if(isBas($(a+'s').value))basAgeOptions(a);basProfileControls();}
- for(const el of document.querySelectorAll('select:not(#tableScope):not(#histAxis):not(#rankAxis):not(#rankOrder):not(#boxAxis):not(#ageMeasure):not(#corrMeasure):not(#corrAge):not(#corrScope):not(#timeAxis):not(#mapAxis):not(#mapScope):not(#quartileOrder):not(#educationAreaMeasure):not(#basTheme):not(#basAge):not(#basMeasure):not(#basAreaRole)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys'){configure(el.id[0]);updateAvailableYears();}if(el.id==='xc'||el.id==='yc'){updatePersonCountStyle(el.id[0]);updateDemographicMeasure(el.id[0]);updateHousingMeasure(el.id[0]);updateEducationMeasure(el.id[0]);if(basPage)updateBasMeasure(el.id[0]);}if(basPage&&['year','xs','ys','xm','ym'].includes(el.id)){for(const a of ['x','y'])if(isBas($(a+'s').value))basAgeOptions(a);basProfileControls();}if(el.id==='focus')closeMunicipality();render()};
+ if(basPage||standalone==='map'){for(const a of standalone?['x']:['x','y'])if(isBas($(a+'s').value))basAgeOptions(a);if(basPage)basProfileControls();}
+ for(const el of document.querySelectorAll('select:not(#tableScope):not(#histAxis):not(#rankAxis):not(#rankOrder):not(#boxAxis):not(#ageMeasure):not(#corrMeasure):not(#corrAge):not(#corrScope):not(#timeAxis):not(#mapAxis):not(#mapScope):not(#quartileOrder):not(#educationAreaMeasure):not(#basTheme):not(#basAge):not(#basMeasure):not(#basAreaRole)'))el.onchange=()=>{if(el.id==='xs'||el.id==='ys'){configure(el.id[0]);updateAvailableYears();}if(el.id==='xc'||el.id==='yc'){updatePersonCountStyle(el.id[0]);updateDemographicMeasure(el.id[0]);updateHousingMeasure(el.id[0]);updateEducationMeasure(el.id[0]);if(basPage||standalone==='map')updateBasMeasure(el.id[0]);}if((basPage||standalone==='map')&&['year','xs','ys','xm','ym'].includes(el.id)){for(const a of standalone?['x']:['x','y'])if(isBas($(a+'s').value))basAgeOptions(a);if(basPage)basProfileControls();}if(el.id==='focus')closeMunicipality();render()};
  if(standalone){if(standalone==='time')$('timeRun').onclick=renderTime;else{$('mapScope').onchange=renderMap;$('mapRun').onclick=renderMap;$('mapFullDetail').onchange=renderMap;}ready=true;await render();return;}
  for(const id of ['histAxis','rankAxis','rankOrder'])$(id).onchange=()=>activateChartGroup('distribution');
  for(const id of ['boxAxis','ageMeasure'])if($(id))$(id).onchange=()=>activateChartGroup('extra');
