@@ -119,6 +119,8 @@ pages=["index.html","ekonomisk-standard.html","inkomstfordelning.html","demograf
 for page in pages:
     parser=Links();parser.feed(Path("site",page).read_text(encoding="utf-8"))
     assert set(parser.nav_links)==set(pages),(page,parser.nav_links)
+    if page=="arbetsmarknad.html":
+        assert "kartor.html?source=bas" in parser.links
     if page=="utbildningsniva.html":
         assert {f"{p}?source=education" for p in ("tidsutveckling.html","kartor.html","korrelationer.html")}<=set(parser.links)
 report={"format":"education-final-audit-v1","years":years,"packages":len(packs),"cells":sum(c["valid_cells"]+c["missing_cells"] for c in coverage),"valid_cells":sum(c["valid_cells"] for c in coverage),"missing_cells":sum(c["missing_cells"] for c in coverage),"raw_bytes":raw_bytes,"gzip_bytes":gzip_bytes,"reduction_pct":100*(1-gzip_bytes/raw_bytes),"archived_api_tested_cells":a["tested_cells"],"archived_api_mismatches":a["mismatches"],"reference_years":{"municipality":len(years)*290,"county":len(years)*21,"national":len(years)},"navigation_pages":pages,"coverage":coverage,"reconciliation":reconciled,"policy":"Offline exact audit of all packages and archived reconciliation. API checks reused from verified snapshot in code-only builds; no independent producer or new SCB request. Source discrepancies stay diagnostic. Null never means zero."}
