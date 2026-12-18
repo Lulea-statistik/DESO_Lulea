@@ -53,7 +53,7 @@ jobs:
             echo "full=true" >> "$GITHUB_OUTPUT"
           else
             changed=$(git diff --name-only "$BASE" "$HEAD")
-            if grep -Eq '^scripts/(build_[^/]+|audit_housing|audit_education|compact_income|compress_geodata|check_geography|check_site|check_map_data)\.py$' <<< "$changed"; then
+            if grep -Eq '^scripts/(build_[^/]+|audit_housing|audit_education|audit_bas|compact_income|compress_geodata|check_geography|check_site|check_map_data)\.py$' <<< "$changed"; then
               echo "full=true" >> "$GITHUB_OUTPUT"
             else
               echo "full=false" >> "$GITHUB_OUTPUT"
@@ -165,6 +165,11 @@ jobs:
             echo "Reusing verified BAS data from durable snapshot"
           fi
           python -u scripts/check_bas_packages.py site/data
+          if [[ "$FULL_BUILD" == true || ! -f site/data/bas-audit.json || ! -f site/data/bas-reconciliation.json || ! -f site/data/bas-reference-rates.json ]]; then
+            python -u scripts/audit_bas.py site/data
+          else
+            python -u scripts/audit_bas.py site/data --offline
+          fi
       - name: Build verified reference groups
         if: steps.mode.outputs.full == 'true'
         run: |
