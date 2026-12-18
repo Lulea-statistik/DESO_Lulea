@@ -41,12 +41,13 @@ function basValidAge(age,year){return !['16-66','20-66'].includes(age)||Number(y
 function basAgeOptions(a){
  const kind=basKind($(a+'s').value),age=$(a+'a'),old=age.value,year=$('year').value||bas.years.at(-1),role=$(a+'c').value,share=$(a+'m').value==='Andel (%)';
  if(kind!=='status'){opts(a+'a',[{value:'15-74',label:'15–74 år'}],'15-74');age.disabled=true;return}
- const eligible=basAges.filter(v=>basValidAge(v,year));
- const coverage=basUI.availability[year]?.deso;
- const available=eligible.filter(v=>{
-  const c=coverage?.[v]?.coverage_by_measure;
+ const years=standalone==='time'?bas.years:[year];
+ const eligible=basAges.filter(v=>years.some(y=>basValidAge(v,y)));
+ const available=eligible.filter(v=>years.some(y=>{
+  if(!basValidAge(v,y))return false;
+  const c=basUI.availability[y]?.deso?.[v]?.coverage_by_measure;
   return !c||c[basSmall[role]]?.non_null>0&&(!share||c[basSmall[role==='unemployed'?'labour_force':'population']]?.positive>0);
- });
+ }));
  const ages=available.length?available:eligible;
  opts(a+'a',ages.map(v=>({value:v,label:v.replace('-','–')+' år'})),ages.includes(old)?old:ages.includes('20-64')?'20-64':ages[0]);age.disabled=false;
 }
@@ -128,3 +129,31 @@ async function renderBasProfiles(){
  return true;
 }
 
+
+/* Annual compact columns retain numerator and denominator for exact weighted shares. */
+async function basTimeColumn(year,kind,role,sex,age,share,signal,level='deso'){
+ const path=basPath(kind,level,year),key=path+'#time:'+role+':'+sex+':'+age+':'+share;
+ if(signal.aborted)throw new DOMException('Avbruten','AbortError');
+ if(timeColumns.has(key)){const hit=timeColumns.get(key);timeColumns.delete(key);timeColumns.set(key,hit);return hit}
+ if(!basValidAge(age,year))return [];
+ const official=level==='reference'&&kind==='status'&&share&&!!basRates[role];
+ const [pack,rate]=await Promise.all([cache.has(path)?cache.get(path):fetchStatisticJSON(path,signal),official?fetchStatisticJSON('data/bas-rates-'+year+'.json',signal):null]);
+ if(signal.aborted)throw new DOMException('Avbruten','AbortError');
+ const values=[];
+ for(const [code,row] of Object.entries(pack.rows)){
+  const pair=basPair(pack,row,kind,role,sex,age,level);
+  const v=official?basOfficialRate(rate,code,sex,age,role):basValue(pair,share);
+  if(v!==null)values.push([code,v,pair.d,pair.n]);
+ }
+ timeColumns.set(key,values);while(timeColumns.size>42)timeColumns.delete(timeColumns.keys().next().value);
+ return values;
+}
+async function renderBasReferenceTime(results,selected,label,title,kind,role,share,token){
+ if(!$('basReferenceSection')||token!==timeSeq)return;
+ const codes=[selected,selected.slice(0,2),'00'],labels=[label+' – SCB kommun','Kommunens län – SCB','Riket – SCB'],colors=['#2563eb','#64748b','#111827'];
+ const method=kind==='status'&&share&&basRates[role]?'Publicerad SCB-andel':kind==='status'&&role==='outside'?'Beräknat från fyra publicerade statusgrupper'+(share?' och publicerad befolkning':''):share?'Beräknad från publicerade antal':'Publicerat SCB-antal';
+ const traces=codes.map((code,i)=>({type:'scatter',mode:'lines+markers',name:labels[i],legendgroup:code,x:results.map(p=>p.year),y:results.map(p=>p.values.get(code)?.[0]??null),customdata:results.map(p=>[p.values.get(code)?.[2]??null,p.values.get(code)?.[1]??null,method]),connectgaps:false,line:{color:colors[i],width:2},marker:{color:colors[i]},hovertemplate:'År: %{x}<br>'+title+': %{y:.2f}'+(share?' %<br>Antal: %{customdata[0]}<br>Nämnare: %{customdata[1]}':'')+'<br>%{customdata[2]}<extra>%{fullData.name}</extra>'}));
+ $('basReferenceSection').hidden=false;
+ $('basReferenceMethod').textContent=method+'. '+(kind==='sector'&&role==='030'?'SCB:s definition av näringslivet kan skilja sig mellan DeSO och kommun-/läns-/riksstatistik. ':'')+'Ingen DeSO-gränsändring 2024 på referensnivå. Saknade värden visas som luckor.';
+ await Plotly.react('basReferencePlot',traces,{margin:{l:85,r:20,t:30,b:70},xaxis:{title:'År',dtick:1},yaxis:{title,automargin:true},legend:{orientation:'h'}},{responsive:true,displaylogo:false});
+}
