@@ -8,6 +8,8 @@ on:
       - demografi.html
       - bostadsbestand.html
       - utbildningsniva.html
+      - arbetsmarknad.html
+      - bas.js
       - ekonomisk-standard.html
       - inkomstfordelning.html
       - tidsutveckling.html
@@ -170,6 +172,7 @@ jobs:
           else
             python -u scripts/audit_bas.py site/data --offline
           fi
+          python -u scripts/prepare_bas_ui.py site/data
       - name: Build verified reference groups
         if: steps.mode.outputs.full == 'true'
         run: |
@@ -200,7 +203,7 @@ jobs:
         run: python -u scripts/build_geodata.py site
       - name: Assemble static site
         run: |
-          cp index.html demografi.html bostadsbestand.html utbildningsniva.html ekonomisk-standard.html inkomstfordelning.html tidsutveckling.html kartor.html korrelationer.html explorer.js site/
+          cp index.html demografi.html bostadsbestand.html utbildningsniva.html arbetsmarknad.html ekonomisk-standard.html inkomstfordelning.html tidsutveckling.html kartor.html korrelationer.html explorer.js bas.js site/
           touch site/.nojekyll
           du -sh site
           if [ "${{ steps.mode.outputs.full }}" = 'true' ]; then
@@ -210,6 +213,7 @@ jobs:
           python -u scripts/check_map_data.py site
           python -u scripts/compress_geodata.py site
           node --check site/explorer.js
+          node --check site/bas.js
           du -sh site
       - name: Generate verified national overview
         run: |
@@ -237,6 +241,7 @@ jobs:
           python -u scripts/test_demographic_page.py
           python -u scripts/test_housing_page.py
           python -u scripts/test_education_page.py
+          python -u scripts/test_bas_page.py
           python -u scripts/test_housing_maps.py
           python -u scripts/test_education_maps.py
           python -u scripts/test_housing_time.py

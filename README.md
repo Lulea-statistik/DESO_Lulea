@@ -92,3 +92,12 @@ De tre aktuella småområdestabellerna har både äldre koder och koder med suff
 - `bas-audit.json`: exakt antal testade celler, null/noll/status, urval, paket- och svarshashar samt arkivavstämning. I offlinebyggen kontrolleras att audit hör till exakt samma manifest och årspaket, och hela geografiska avstämningen och referenskvoterna räknas om utan nya API-anrop.
 
 Ingen analyssida i denna etapp. Nästa etapp bygger på godkänd numerisk kontroll och måttspecifik täckning.
+
+
+## BAS – separat analyssida (etapp 84)
+
+`arbetsmarknad.html` använder samma gemensamma utforskare som övriga DeSO-sidor: spridningsdiagram med regression och axellås, sökbar kommun, nationell ranking, histogram, boxplot, värdetabell och CSV-export. Förvalt aktuell BAS-årgång, Luleå, 20–64 år, sysselsättningsgrad mot arbetslöshet. Axlar kan kombineras med inkomst, ekonomisk standard, inkomstfördelning, demografi, bostadsbestånd och utbildning; gemensamma statistikår begränsar årsvalet. BAS-kategorier omfattar arbetsmarknadsstatus, näringsgren och sektor. Måttspecifik tillgänglighet per år styr åldersvalet (20–64 som utgångspunkt); kön gäller även BAS-profiler. Näringsgren/sektor avser 15–74 år.
+
+BAS-värden i `bas.js` använder publicerade antal och måttspecifik nämnare: arbetslösa/arbetskraften, sysselsatta/befolkning, arbetskraft/befolkning, utanför arbetskraft/befolkning samt näringsgren eller sektor/publicerat antal sysselsatta. Ingen andel för noll eller saknad nämnare. Sammanvägda profiler beräknas som kvot av summerad täljare/nämnare över parvis giltiga DeSO; inga påtvingade totalsummor. Per-DeSO-staplar och officiella kommun-/län-/riksreferenser följer profilens tema, ålder, kön och mått. Tre officiella BAS-andelar används direkt från TAB3200, inte omräknade DeSO-summor. Sektorklassificering 030 och härlett referensmått utanför arbetskraften förklaras på sidan. Kartor, tidsutveckling och korrelationsmatriser får BAS-val i senare etapper.
+
+`scripts/prepare_bas_ui.py` gör kompakta tillgänglighetsmetadata och lossless årsvisa officiella referensandelsfiler från verifierade auditrapporter, utan nya API-anrop. `scripts/test_bas_page.py` jämför webbläsarens numeriska värden med årsfilernas råvärden, inklusive nationell ranking, vikter, direkta SCB-referensandelar, år/ålder/kön, kommun, näringsgren, sektor, null/noll samt navigation. Tester körs som publiceringsspärr.

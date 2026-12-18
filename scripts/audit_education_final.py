@@ -115,7 +115,7 @@ class Links(HTMLParser):
             if self.nav:self.nav_links.append(href)
     def handle_endtag(self,tag):
         if tag=="nav":self.nav=False
-pages=["index.html","ekonomisk-standard.html","inkomstfordelning.html","demografi.html","bostadsbestand.html","utbildningsniva.html","tidsutveckling.html","kartor.html","korrelationer.html"]
+pages=["index.html","ekonomisk-standard.html","inkomstfordelning.html","demografi.html","bostadsbestand.html","utbildningsniva.html","arbetsmarknad.html","tidsutveckling.html","kartor.html","korrelationer.html"]
 for page in pages:
     parser=Links();parser.feed(Path("site",page).read_text(encoding="utf-8"))
     assert set(parser.nav_links)==set(pages),(page,parser.nav_links)
