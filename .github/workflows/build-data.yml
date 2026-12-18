@@ -247,6 +247,7 @@ jobs:
           python -u scripts/test_bas_maps.py
           python -u scripts/test_housing_time.py
           python -u scripts/test_education_time.py
+          python -u scripts/test_bas_time.py
           python -u scripts/test_correlation_page.py
           python -u scripts/test_housing_correlations.py
           python -u scripts/test_education_correlations.py
