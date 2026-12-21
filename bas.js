@@ -157,3 +157,21 @@ async function renderBasReferenceTime(results,selected,label,title,kind,role,sha
  $('basReferenceMethod').textContent=method+'. '+(kind==='sector'&&role==='030'?'SCB:s definition av näringslivet kan skilja sig mellan DeSO och kommun-/läns-/riksstatistik. ':'')+'Ingen DeSO-gränsändring 2024 på referensnivå. Saknade värden visas som luckor.';
  await Plotly.react('basReferencePlot',traces,{margin:{l:85,r:20,t:30,b:70},xaxis:{title:'År',dtick:1},yaxis:{title,automargin:true},legend:{orientation:'h'}},{responsive:true,displaylogo:false});
 }
+
+/* BAS correlations use resident-side DeSO counts, never municipal reference rates. */
+function basCorrelationDefs(mode){
+ const share=mode==='share';
+ return Object.keys(basThemes).flatMap(kind=>Object.keys(basCategories(kind)).filter(role=>!share||role!==basTotal(kind)).map(role=>({kind,role,name:'Arbetsmarknad – '+basThemes[kind]+': '+basLabel(kind,role,share)})));
+}
+function basCorrelationVariables(pack,year,kind,mode,sex,statusAge){
+ const age=kind==='status'?statusAge:'15-74',share=mode==='share';
+ const defs=basCorrelationDefs(mode).filter(v=>v.kind===kind);
+ return defs.map(v=>{
+  const values=new Map();
+  if(basValidAge(age,year))for(const [code,row] of Object.entries(pack.rows)){
+   const value=basValue(basPair(pack,row,kind,v.role,sex,age,'deso'),share);
+   if(value!==null)values.set(code,value);
+  }
+  return {name:v.name,topic:'bas-'+kind,title:basLabel(kind,v.role,share)+' · '+(share?'Andel (%)':'Antal personer')+' · '+age.replace('-','–')+' år · '+sex,values};
+ });
+}
