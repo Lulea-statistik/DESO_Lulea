@@ -4,6 +4,16 @@ from playwright.sync_api import sync_playwright,expect
 root=Path("site/data")
 def read(name):return json.loads((root/name).read_text())
 income=read("manifest.json");standard=read("standard-manifest.json");quartiles=read("quartiles-manifest.json")
+def assert_triangle(traces):
+    a,b=traces
+    assert a["opacity"]==b["opacity"]==1 and a["showscale"] and not b["showscale"]
+    assert b["colorscale"]==[[0,"#b7bdc5"],[1,"#b7bdc5"]]
+    assert b["hoverinfo"]=="skip"
+    assert a["x"]==a["y"]==b["x"]==b["y"]
+    for i,row in enumerate(a["z"]):
+        for j,v in enumerate(row):
+            assert b["z"][i][j]==(1 if i==j else None)
+            if j>i:assert v is None
 def check(page,year,sex,measure,age,prefix="",absolute=False):
     rows=read(f"{year}-{sex}.json");std=read(f"standard-{year}.json");qr=read(f"quartiles-{year}.json")
     def col(data,i):return {k:v[i] for k,v in data.items() if k.startswith(prefix) and v[i] is not None}
@@ -17,17 +27,17 @@ def check(page,year,sex,measure,age,prefix="",absolute=False):
         a,b=data["traces"]
         assert data["yrange"][0]>data["yrange"][1],(id,data["yrange"])
         assert data["xrange"][0]<data["xrange"][1],(id,data["xrange"])
-        assert a["opacity"]==1 and b["opacity"]==.3 and a["showscale"] and not b["showscale"]
+        assert_triangle([a,b])
         assert a["x"]==a["y"]==b["x"]==b["y"]
         assert len(a["x"])==hi-lo
-        assert a["colorscale"]==b["colorscale"] and a["zmin"]==b["zmin"]==(0 if absolute else -1) and a["zmax"]==b["zmax"]==1
+        assert a["zmin"]==(0 if absolute else -1) and a["zmax"]==1
         for i,x in enumerate(cols[lo:hi]):
             for j,y in enumerate(cols[lo:hi]):
                 keys=sorted(x.keys()&y.keys())
                 xx=[x[k] for k in keys];yy=[y[k] for k in keys]
                 expected=statistics.correlation(xx,yy) if len(keys)>=3 and min(xx)!=max(xx) and min(yy)!=max(yy) else None
-                active,hidden=(a,b) if j<=i else (b,a)
-                assert hidden["z"][i][j] is None
+                if j>i:continue
+                active=a
                 assert active["customdata"][i][j]==len(keys)
                 v=active["z"][i][j]
                 if expected is not None:
@@ -49,12 +59,12 @@ with sync_playwright() as p:
     page.wait_for_function("()=>document.getElementById('corrPlot').data?.[0]?.zmin===0",timeout=90000)
     check(page,"2024",page.locator("#sex").input_value(),page.locator("#corrMeasure").input_value(),page.locator("#corrAge").input_value(),"2580",absolute=True)
     # Choose the negative or positive relationship between low and high economic standard.
-    page.evaluate("""()=>{const gd=document.getElementById('corrStandardPlot');const t=gd.data[1];gd.emit('plotly_click',{points:[{x:t.x[1],y:t.y[0],z:t.z[0][1]}]});}""")
+    page.evaluate("""()=>{const gd=document.getElementById('corrStandardPlot');const t=gd.data[0];gd.emit('plotly_click',{points:[{x:t.x[0],y:t.y[1],z:t.z[1][0],curveNumber:0}]});}""")
     expect(page.locator("#corrPairSection")).to_be_visible()
     page.wait_for_function("()=>document.getElementById('corrPairPlot').data?.length>0",timeout=90000)
     year="2024";age=page.locator("#corrAge").input_value()
     std=read(f"standard-{year}.json");idx=standard["ages"].index(age)*3
-    expected={k:(v[idx+1],v[idx]) for k,v in std.items() if k.startswith("2580") and v[idx] is not None and v[idx+1] is not None}
+    expected={k:(v[idx],v[idx+1]) for k,v in std.items() if k.startswith("2580") and v[idx] is not None and v[idx+1] is not None}
     traces=page.evaluate("()=>document.getElementById('corrPairPlot').data")
     actual={c[2]:(x,y) for t in traces for c,x,y in zip(t["customdata"],t["x"],t["y"])}
     assert actual==expected
@@ -84,7 +94,7 @@ with sync_playwright() as p:
         local=cols(lambda k:k.startswith("2580"));other=cols(in_reference)
         traces=[page.evaluate("(id)=>document.getElementById(id).data",id) for id in ("corrGeoLocal","corrGeoRef","corrGeoDiff")]
         for index,(a,b) in enumerate(traces):
-            assert a["opacity"]==1 and b["opacity"]==.3
+            assert_triangle([a,b])
             limit=(1 if absolute else 2) if index==2 else 1
             assert a["zmax"]==limit and a["zmin"]==(-limit if index==2 or not absolute else 0)
         for i in range(len(local)):
@@ -94,8 +104,8 @@ with sync_playwright() as p:
                 bb=abs(b) if absolute and b is not None else b
                 expected=[aa,bb,None if aa is None or bb is None else aa-bb]
                 for traceset,v in zip(traces,expected):
-                    active,masked=traceset if j<=i else traceset[::-1]
-                    assert masked["z"][i][j] is None
+                    if j>i:continue
+                    active=traceset[0]
                     assert active["customdata"][i][j][2:]==[na,nb]
                     actual=active["z"][i][j]
                     assert actual is None if v is None else actual is not None and math.isclose(actual,v,rel_tol=1e-9,abs_tol=1e-9)
@@ -149,6 +159,7 @@ with sync_playwright() as p:
         a,b=endpoint(from_year),endpoint(to_year)
         plots=[page.evaluate("(id)=>document.getElementById(id).data",id) for id in ("corrHistoryStart","corrHistoryEnd","corrHistoryDiff")]
         labels=plots[0][0]["x"]
+        for ts in plots:assert_triangle(ts)
         rankings={}
         for i in range(len(a)):
             for j in range(len(a)):
@@ -157,9 +168,8 @@ with sync_playwright() as p:
                 ww=abs(w) if absolute and w is not None else w
                 values=[vv,ww,None if vv is None or ww is None else ww-vv]
                 for traceset,expected in zip(plots,values):
-                    active,masked=traceset if j<=i else traceset[::-1]
-                    assert active["opacity"]== (1 if j<=i else .3)
-                    assert masked["z"][i][j] is None
+                    if j>i:continue
+                    active=traceset[0]
                     assert active["customdata"][i][j][2:]==[nv,nw]
                     equal(active["z"][i][j],expected)
                 if i<j and v is not None and w is not None:
@@ -218,11 +228,12 @@ with sync_playwright() as p:
     def verify_demo_matrix(id,cols):
         page.wait_for_function("([id,n])=>document.getElementById(id).data?.[0]?.x.length===n",arg=[id,len(cols)],timeout=120000)
         traces=page.evaluate("(id)=>document.getElementById(id).data",id)
+        assert_triangle(traces)
         for i,x in enumerate(cols):
             for j,y in enumerate(cols):
                 expected,n=independent_corr(x,y)
-                a,b=traces if j<=i else traces[::-1]
-                assert b["z"][i][j] is None
+                if j>i:continue
+                a=traces[0]
                 equal(a["z"][i][j],expected)
                 assert a["customdata"][i][j]==n
     page.locator("#corrDataset").select_option("demographic")
@@ -255,7 +266,8 @@ with sync_playwright() as p:
     traces=page.evaluate("()=>document.getElementById('corrGeoLocal').data")
     for i,j in [(0,26),(26,27),(52,56)]:
         expected,n=independent_corr(mixed[i],mixed[j])
-        active=traces[0 if j<=i else 1]
+        i,j=max(i,j),min(i,j)
+        active=traces[0]
         equal(active["z"][i][j],expected)
         assert active["customdata"][i][j][2]==n
     page.locator("#corrGeoEnabled").uncheck()
@@ -292,5 +304,5 @@ with sync_playwright() as p:
     print("Combined matrix warm filter: zero new annual package requests, bounded six-package cache",flush=True)
     print("Demographic and combined correlation matrices, geography and annual history verified",flush=True)
     assert not errors,errors
-    print("Four standalone correlation matrices: exact Pearson r, n, upper-right opacity and local scope verified",flush=True)
+    print("Four standalone correlation matrices: exact Pearson r, n, hidden upper triangle and neutral diagonal and local scope verified",flush=True)
     browser.close()

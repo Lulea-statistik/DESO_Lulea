@@ -253,13 +253,15 @@ with sync_playwright() as p:
                 if v is not None and (not share or (total is not None and total>0)):
                     out[code]=100*v/total if share else v
             return out
-        page.locator("#ys").select_option("household")
+        page.locator("#ys").select_option("demography")
+        page.locator("#yTopic").select_option("household")
         hc=dm["sources"]["household"]["categories"][0]
         page.locator("#yc").select_option(hc)
         page.locator("#ym").select_option("Andel (%)")
         fixed=demo_col("household",hc,"totalt",True)
         for topic in ("age","background","birth_region","civil_status","household"):
-            page.locator("#xs").select_option(topic)
+            page.locator("#xs").select_option("demography")
+            page.locator("#xTopic").select_option(topic)
             src=dm["sources"][topic]
             options=page.locator("#xc option").evaluate_all("(els)=>els.map(e=>e.value)")
             assert options==[v for i,v in enumerate(src["categories"]) if topic in ("age","household") or i!=src["total_index"]]
@@ -279,10 +281,12 @@ with sync_playwright() as p:
                     page.locator("#sex").select_option(gender)
                     expect(page.locator("#axisLock")).to_be_enabled()
                     check_scatter(plot(page,"plot"),demo_col(topic,cat,gender,True),fixed)
-        page.locator("#ys").select_option("age")
+        page.locator("#ys").select_option("demography")
+        page.locator("#yTopic").select_option("age")
         sex_state("Kön (bara Y-axel)",True)
         page.locator("#yc").select_option(dm["sources"]["age"]["categories"][0])
-        page.locator("#xs").select_option("background")
+        page.locator("#xs").select_option("demography")
+        page.locator("#xTopic").select_option("background")
         sex_state("Kön",True)
         page.locator("#xc").select_option("utländsk bakgrund")
         page.locator("#xm").select_option("Andel (%)")
