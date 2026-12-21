@@ -54,15 +54,25 @@ def equal(v,w):
     assert v is None if w is None else v is not None and math.isclose(v,w,rel_tol=1e-9,abs_tol=1e-9),(v,w)
 def traces(page,id):
     return page.evaluate("(id)=>document.getElementById(id).data",id)
+def assert_triangle(traces):
+    a,b=traces
+    assert a["opacity"]==b["opacity"]==1 and a["showscale"] and not b["showscale"]
+    assert b["colorscale"]==[[0,"#b7bdc5"],[1,"#b7bdc5"]]
+    assert b["hoverinfo"]=="skip"
+    assert a["x"]==a["y"]==b["x"]==b["y"]
+    for i,row in enumerate(a["z"]):
+        for j,v in enumerate(row):
+            assert b["z"][i][j]==(1 if i==j else None)
+            if j>i:assert v is None
 def matrix(page,id,cols,absolute=False):
     page.wait_for_function("([id,n,z])=>document.getElementById(id).data?.[0]?.x.length===n && document.getElementById(id).data[0].zmin===z",arg=[id,len(cols),0 if absolute else -1],timeout=120000)
-    ts=traces(page,id);labels=ts[0]["x"]
+    ts=traces(page,id);assert_triangle(ts);labels=ts[0]["x"]
     assert set(labels)==set(cols)
     for i,x in enumerate(labels):
         for j,y in enumerate(labels):
-            a,b=ts if j<=i else ts[::-1]
+            if j>i:continue
+            a=ts[0]
             r,n=corr(cols[x],cols[y])
-            assert b["z"][i][j] is None
             assert a["customdata"][i][j]==n
             equal(a["z"][i][j],abs(r) if absolute and r is not None else r)
     return labels
@@ -133,7 +143,9 @@ def wait_bas(page,dataset,year,sex,mode,age,scope,absolute,n):
     page.wait_for_function("""(a)=>{const [d,y,s,m,age,scope,z,n]=a,el=document.getElementById('corrPlot');return el.dataset.correlationDataset===d&&el.dataset.year===y&&el.dataset.sex===s&&el.dataset.basMode===m&&el.dataset.basAge===age&&el.dataset.corrScope===scope&&el.data?.[0]?.x.length===n&&el.data[0].zmin===z}""",arg=[dataset,year,sex,mode,age,scope,0 if absolute else -1,n],timeout=180000)
 def sample_cell(page,id,x,y,cols,absolute=False):
     ts=traces(page,id);i,j=ts[0]["y"].index(y),ts[0]["x"].index(x)
-    t=ts[0 if j<=i else 1];r,n=corr(cols[x],cols[y])
+    i,j=max(i,j),min(i,j)
+    assert_triangle(ts)
+    t=ts[0];r,n=corr(cols[x],cols[y])
     equal(t["z"][i][j],abs(r) if absolute and r is not None else r);assert t["customdata"][i][j]==n
     return i,j,r,n
 
@@ -199,7 +211,9 @@ if __name__=="__main__":
         ts=traces(page,"corrHistoryDiff")
         for a,b in ((x,y),("Arbetsmarknad – Arbetsmarknadsstatus: Sysselsättningsgrad",y)):
             i,j=ts[0]["y"].index(b),ts[0]["x"].index(a)
-            t=ts[0 if j<=i else 1]
+            i,j=max(i,j),min(i,j)
+            assert_triangle(ts)
+            t=ts[0]
             r0,n0=corr(hstart[a],hstart[b]);r1,n1=corr(hend[a],hend[b])
             equal(t["z"][i][j],None if r0 is None or r1 is None else r1-r0)
             assert t["customdata"][i][j][2:]==[n0,n1]
@@ -216,7 +230,8 @@ if __name__=="__main__":
         wait_bas(page,"basCombined",yr,"kvinnor","share","20-64","local",False,len(cols))
         labels=matrix(page,"corrPlot",cols)
         y="Utbildningsnivå: Eftergymnasial utbildning totalt"
-        page.evaluate("""([x,y])=>{const gd=document.getElementById('corrPlot');const i=gd.data[0].y.indexOf(y),j=gd.data[0].x.indexOf(x);gd.emit('plotly_click',{points:[{x,y,z:gd.data[j<=i?0:1].z[i][j]}]})}""",[x,y])
+        if labels.index(x)>labels.index(y):x,y=y,x
+        page.evaluate("""([x,y])=>{const gd=document.getElementById('corrPlot');const i=gd.data[0].y.indexOf(y),j=gd.data[0].x.indexOf(x);gd.emit('plotly_click',{points:[{x,y,z:gd.data[0].z[i][j],curveNumber:0}]})}""",[x,y])
         expect(page.locator("#corrPairSection")).to_be_visible()
         page.wait_for_function("()=>document.getElementById('corrPairPlot').data?.length>0",timeout=120000)
         actual={d[2]:(a,b) for t in traces(page,"corrPairPlot") for d,a,b in zip(t["customdata"],t["x"],t["y"])}
@@ -226,7 +241,9 @@ if __name__=="__main__":
         page.wait_for_function("()=>document.getElementById('corrGeoDiff').data?.[0]?.x.length===89",timeout=180000)
         othercols=mixed(other);i,j=labels.index(y),labels.index(x)
         a,na=corr(cols[y],cols[x]);b,nb=corr(othercols[y],othercols[x])
-        t=traces(page,"corrGeoDiff")[0 if j<=i else 1]
+        i,j=max(i,j),min(i,j)
+        assert_triangle(traces(page,"corrGeoDiff"))
+        t=traces(page,"corrGeoDiff")[0]
         equal(t["z"][i][j],None if a is None or b is None else a-b)
         assert t["customdata"][i][j][2:]==[na,nb]
         assert page.evaluate("()=>[...cache.keys()].filter(annualStatisticPath).length<=10")

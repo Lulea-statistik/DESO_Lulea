@@ -54,15 +54,25 @@ def equal(v,w):
     assert v is None if w is None else v is not None and math.isclose(v,w,rel_tol=1e-9,abs_tol=1e-9),(v,w)
 def traces(page,id):
     return page.evaluate("(id)=>document.getElementById(id).data",id)
+def assert_triangle(traces):
+    a,b=traces
+    assert a["opacity"]==b["opacity"]==1 and a["showscale"] and not b["showscale"]
+    assert b["colorscale"]==[[0,"#b7bdc5"],[1,"#b7bdc5"]]
+    assert b["hoverinfo"]=="skip"
+    assert a["x"]==a["y"]==b["x"]==b["y"]
+    for i,row in enumerate(a["z"]):
+        for j,v in enumerate(row):
+            assert b["z"][i][j]==(1 if i==j else None)
+            if j>i:assert v is None
 def matrix(page,id,cols,absolute=False):
     page.wait_for_function("([id,n,z])=>document.getElementById(id).data?.[0]?.x.length===n && document.getElementById(id).data[0].zmin===z",arg=[id,len(cols),0 if absolute else -1],timeout=120000)
-    ts=traces(page,id);labels=ts[0]["x"]
+    ts=traces(page,id);assert_triangle(ts);labels=ts[0]["x"]
     assert set(labels)==set(cols)
     for i,x in enumerate(labels):
         for j,y in enumerate(labels):
-            a,b=ts if j<=i else ts[::-1]
+            if j>i:continue
+            a=ts[0]
             r,n=corr(cols[x],cols[y])
-            assert b["z"][i][j] is None
             assert a["customdata"][i][j]==n
             equal(a["z"][i][j],abs(r) if absolute and r is not None else r)
     return labels
@@ -131,12 +141,15 @@ with sync_playwright() as p:
     wait_matrix(page,"educationCombined","2024",67)
     labels=matrix(page,"corrPlot",cols)
     x="Utbildningsnivå: Eftergymnasial utbildning totalt";y=standard["measures"][0].replace(", procent","")
-    page.evaluate("""([x,y])=>{const gd=document.getElementById('corrPlot');const i=gd.data[0].y.indexOf(y),j=gd.data[0].x.indexOf(x);gd.emit('plotly_click',{points:[{x,y,z:gd.data[j<=i?0:1].z[i][j]}]})}""",[x,y])
+    original_x,original_y=x,y
+    if labels.index(x)>labels.index(y):x,y=y,x
+    page.evaluate("""([x,y])=>{const gd=document.getElementById('corrPlot');const i=gd.data[0].y.indexOf(y),j=gd.data[0].x.indexOf(x);gd.emit('plotly_click',{points:[{x,y,z:gd.data[0].z[i][j],curveNumber:0}]})}""",[x,y])
     expect(page.locator("#corrPairSection")).to_be_visible()
     page.wait_for_function("()=>document.getElementById('corrPairPlot').data?.length>0",timeout=120000)
     actual={d[2]:(a,b) for t in traces(page,"corrPairPlot") for d,a,b in zip(t["customdata"],t["x"],t["y"])}
     assert set(actual)==cols[x].keys()&cols[y].keys()
     for k,(a,b) in actual.items():equal(a,cols[x][k]);equal(b,cols[y][k])
+    x,y=original_x,original_y
     page.locator("#corrGeoReference").select_option("county")
     page.locator("#corrGeoEnabled").check()
     page.wait_for_function("()=>document.getElementById('corrGeoDiff').data?.[0]?.x.length===67",timeout=180000)
@@ -144,7 +157,9 @@ with sync_playwright() as p:
     other=mixed_cols("2024",sex,measure,age,other_pred)|housing_cols("2024","share",other_pred)|education_cols("2024","share",other_pred)
     i,j=labels.index(y),labels.index(x)
     a,na=corr(cols[y],cols[x]);b,nb=corr(other[y],other[x])
-    t=traces(page,"corrGeoDiff")[0 if j<=i else 1]
+    i,j=max(i,j),min(i,j)
+    assert_triangle(traces(page,"corrGeoDiff"))
+    t=traces(page,"corrGeoDiff")[0]
     equal(t["z"][i][j],None if a is None or b is None else a-b)
     assert t["customdata"][i][j][2:]==[na,nb]
     page.locator("#corrGeoEnabled").uncheck()
@@ -174,7 +189,9 @@ with sync_playwright() as p:
         endpoints.append(corr(e,col))
     ts=traces(page,"corrHistoryDiff")
     i,j=ts[0]["y"].index(y),ts[0]["x"].index(x)
-    a=ts[0 if j<=i else 1]
+    i,j=max(i,j),min(i,j)
+    assert_triangle(ts)
+    a=ts[0]
     equal(a["z"][i][j],None if any(r is None for r,n in endpoints) else endpoints[1][0]-endpoints[0][0])
     assert a["customdata"][i][j][2:]==[n for r,n in endpoints]
     # National maximum-size matrix: verify every signed and absolute cell independently.
@@ -194,14 +211,16 @@ with sync_playwright() as p:
             r,n=corr(national[x],national[labels[j]])
             expected[i,j]=expected[j,i]=(r,n)
     def verify_national(ts,absolute):
+        assert_triangle(ts)
         max_error=0
         for i,x in enumerate(labels):
             for j,y in enumerate(labels):
-                a,b=ts if j<=i else ts[::-1]
+                if j>i:continue
+                a=ts[0]
                 r,n=expected[i,j]
                 target=abs(r) if absolute and r is not None else r
                 actual=a["z"][i][j];equal(actual,target)
-                assert a["customdata"][i][j]==n and b["z"][i][j] is None
+                assert a["customdata"][i][j]==n
                 if target is not None:max_error=max(max_error,abs(actual-target))
         return max_error
     signed_error=verify_national(ts,False)
