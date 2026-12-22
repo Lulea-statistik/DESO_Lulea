@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright, expect
 from test_bas_correlations import (income, standard, demo, housing, education, bas,
     mixed_cols, housing_cols, education_cols, bas_cols, corr, equal)
 
-def expected(year, sex, measure, age, mode, bas_age):
+def columns(year, sex, measure, age, mode, bas_age):
     values = mixed_cols(year, sex, measure, age, lambda k: True, mode)
     low = values["Låg ekonomisk standard"]
     wage = values["löneinkomst"]
@@ -18,7 +18,11 @@ def expected(year, sex, measure, age, mode, bas_age):
         ("Utbildningsnivå", education_cols(year, mode, lambda k: True)),
         ("Arbetsmarknad", bas_cols(year, mode, sex, bas_age, lambda k: True)),
     ]
-    return {name:(group,corr(low, col),corr(wage,col)) for group, cols in all_groups for name,col in cols.items()}
+    return low,wage,{name:(group,col) for group, cols in all_groups for name,col in cols.items()}
+
+def expected(year, sex, measure, age, mode, bas_age):
+    low,wage,indicators=columns(year,sex,measure,age,mode,bas_age)
+    return {name:(group,corr(low,col),corr(wage,col)) for name,(group,col) in indicators.items()}
 
 def rendered(page):
     return page.locator("#corrRankTable tbody tr").evaluate_all("""rows=>rows.map(tr=>({
