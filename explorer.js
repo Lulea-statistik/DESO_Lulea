@@ -471,12 +471,12 @@ function corrHousingMode(){return $('corrHousingMeasure')?.value||'share'}
 function corrEducationMode(){return $('corrEducationMeasure')?.value||'share'}
 function corrBasMode(){return $('corrBasMeasure')?.value||'share'}
 function corrBasAge(){return $('corrBasAge')?.value||'20-64'}
-const corrHasBas=d=>['bas','basCombined'].includes(d);
+const corrHasBas=d=>['table','bas','basCombined'].includes(d);
 const corrBasIds={status:'corrBasStatusPlot',industry:'corrBasIndustryPlot',sector:'corrBasSectorPlot'};
 const corrHasIncome=d=>['income','combined','housingCombined','educationCombined','basCombined'].includes(d);
-const corrHasDemo=d=>['demographic','combined','housingCombined','educationCombined','basCombined'].includes(d);
-const corrHasHousing=d=>['housing','housingCombined','educationCombined','basCombined'].includes(d);
-const corrHasEducation=d=>['education','educationCombined','basCombined'].includes(d);
+const corrHasDemo=d=>['table','demographic','combined','housingCombined','educationCombined','basCombined'].includes(d);
+const corrHasHousing=d=>['table','housing','housingCombined','educationCombined','basCombined'].includes(d);
+const corrHasEducation=d=>['table','education','educationCombined','basCombined'].includes(d);
 function educationCorrelationDefs(mode){return [...(mode==='count'?['total']:[]),...educationSource(education.years.at(-1)).category_roles,'post_secondary'].map(role=>({role,name:'Utbildningsnivå: '+educationLabels[role]}));}
 function housingCorrelationDefs(mode){return [...(mode==='count'?[housingTotalLabel]:[]),...housingSource(housing.years.at(-1)).categories].map(category=>({category,name:'Bostadsbestånd: '+category}));}
 function demoCorrelationDefs(mode){
@@ -816,6 +816,7 @@ function renderTable(){
  $('tableStatus').textContent=data.length?('Visar '+(page*100+1)+'–'+Math.min(data.length,(page+1)*100)+' av '+data.length+' områden'):'Inga områden';
  $('prevPage').disabled=page===0;$('nextPage').disabled=page>=max;
 }
+if($('focusSearch')&&$('focusList')&&$('focusToggle')){
 $('focusSearch').oninput=()=>municipalityOptions();
 $('focusSearch').onfocus=()=>{$('focusSearch').select();municipalityOptions(true)};
 $('focusToggle').onclick=()=>{if(!$('focusList').hidden)closeMunicipality();else{$('focusSearch').focus();municipalityOptions(true)}};
@@ -823,6 +824,7 @@ $('focusSearch').onkeydown=e=>{if(e.key==='Escape'){closeMunicipality();e.preven
 document.addEventListener('click',e=>{if(!e.target.closest('.municipality-combo'))closeMunicipality()});
 $('focusList').addEventListener('keydown',e=>{if(e.key==='Escape'){closeMunicipality();$('focusSearch').focus();closeMunicipality()}else if(e.key==='ArrowDown'||e.key==='ArrowUp'){const next=e.key==='ArrowDown'?e.target.nextElementSibling:e.target.previousElementSibling;next?.focus();e.preventDefault()}});
 
+}
 if($('tableScope'))$('tableScope').onchange=()=>{page=0;renderTable()};
 if($('prevPage'))$('prevPage').onclick=()=>{page--;renderTable()};
 if($('nextPage'))$('nextPage').onclick=()=>{page++;renderTable()};
@@ -841,7 +843,7 @@ async function fetchStatisticJSON(path,signal){
 }
 async function load(path){
  if(!cache.has(path)){const p=fetchStatisticJSON(path);cache.set(path,p);p.catch(()=>{if(cache.get(path)===p)cache.delete(path)})}
- const result=cache.get(path);if(/^data\/(?:standard-|quartiles-|demographic-|household-|housing-deso-|education-(?:deso|reference|regso)-|bas-(?:status|industry|sector)-(?:deso|regso|reference)-|bas-rates-)?\d{4}(?:-[^.]+)?\.json$/.test(path)){cache.delete(path);cache.set(path,result);const annual=[...cache.keys()].filter(k=>/^data\/(?:standard-|quartiles-|demographic-|household-|housing-deso-|education-(?:deso|reference|regso)-|bas-(?:status|industry|sector)-(?:deso|regso|reference)-|bas-rates-)?\d{4}(?:-[^.]+)?\.json$/.test(k));while(annual.length>(standalone==='correlation'&&corrDataset()==='basCombined'?10:standalone==='correlation'&&corrDataset()==='educationCombined'?7:6))cache.delete(annual.shift())}return result
+ const result=cache.get(path);if(/^data\/(?:standard-|quartiles-|demographic-|household-|housing-deso-|education-(?:deso|reference|regso)-|bas-(?:status|industry|sector)-(?:deso|regso|reference)-|bas-rates-)?\d{4}(?:-[^.]+)?\.json$/.test(path)){cache.delete(path);cache.set(path,result);const annual=[...cache.keys()].filter(k=>/^data\/(?:standard-|quartiles-|demographic-|household-|housing-deso-|education-(?:deso|reference|regso)-|bas-(?:status|industry|sector)-(?:deso|regso|reference)-|bas-rates-)?\d{4}(?:-[^.]+)?\.json$/.test(k));while(annual.length>(standalone==='correlation-table'?9:standalone==='correlation'&&corrDataset()==='basCombined'?10:standalone==='correlation'&&corrDataset()==='educationCombined'?7:6))cache.delete(annual.shift())}return result
 }
 function opts(id,values,selected){$(id).replaceChildren(...values.map(v=>new Option(v.label??v,v.value??v)));if(selected&&values.some(v=>(v.value??v)===selected))$(id).value=selected}
 const demographicTopics={age:'Ålder och folkmängd',background:'Svensk/utländsk bakgrund',birth_region:'Födelseregion',civil_status:'Civilstånd',household:'Hushållstyp'};
@@ -1178,6 +1180,7 @@ if(quartilePage){const nextDeep=filterKey('year','focus','comparison');if(!chart
 }
 if($('export'))$('export').onclick=async()=>{try{await ensurePapa();const url=URL.createObjectURL(new Blob(['\ufeff',Papa.unparse(points)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='deso-'+$('year').value+'.csv';a.click();URL.revokeObjectURL(url)}catch(e){$('status').textContent=e.message}};
 (async()=>{try{
+ if(standalone==='correlation-table'){await initCorrelationTable();return;}
  const plotLibrary=standalone==='map'?Promise.resolve():ensurePlotly();
  // Await both concurrently and handle library failure without an unhandled rejection.
  const [metadata]=await Promise.all([Promise.all(['manifest.json','standard-manifest.json','quartiles-manifest.json','names-2018.json','names-2025.json','reference-groups.json','demographic-manifest.json'].map(p=>load('data/'+p))),plotLibrary]);
@@ -1434,3 +1437,83 @@ async function renderEducationProfiles(){
  return true;
 }
 
+
+/* National target-by-indicator table: same per-source values as the matrix,
+   but only two Pearson calculations per variable. No Plotly or geometry. */
+const corrTableFilters=['year','sex','corrMeasure','corrAge','corrBasAge','tableMeasure'];
+let corrTableSeq=0,corrTableRows=[],corrTableContext=null;
+function corrTableGroup(topic){
+ return topic==='housing'?'Bostadsbestånd':topic==='education'?'Utbildningsnivå':topic.startsWith('bas-')?'Arbetsmarknad':'Demografi';
+}
+function corrTableSort(rows){
+ const order=$('tableSort').value;
+ if(order==='name')return [...rows].sort((a,b)=>a.name.localeCompare(b.name,'sv'));
+ const [key,direction]=order.split('-');
+ const score=r=>direction==='abs'?Math.abs(r):direction==='asc'?-r:r;
+ return [...rows].sort((a,b)=>{
+ const x=a[key].r,y=b[key].r;
+ return (x===null&&y===null?0:x===null?1:y===null?-1:score(y)-score(x))||a.name.localeCompare(b.name,'sv');
+ });
+}
+function renderCorrRankTable(){
+ const group=$('tableGroup').value,q=$('tableSearch').value.trim().toLocaleLowerCase('sv-SE');
+ const rows=corrTableSort(corrTableRows.filter(v=>(group==='all'||group===v.group)&&(!q||(v.group+' '+v.name+' '+v.title).toLocaleLowerCase('sv-SE').includes(q))));
+ const body=document.createDocumentFragment(),decimal=new Intl.NumberFormat('sv-SE',{minimumFractionDigits:3,maximumFractionDigits:3});
+ for(const v of rows){
+ const tr=document.createElement('tr');tr.dataset.variable=v.name;tr.dataset.group=v.group;
+ const td=(value,cls)=>{const el=document.createElement('td');el.textContent=value;if(cls)el.className=cls;tr.append(el);return el};
+ td(v.group,'group');td(v.name).title=v.title;
+ for(const key of ['low','wage']){
+ const {r,n}=v[key],el=td(r===null?'–':(r>0?'+':'')+decimal.format(r),'num r');
+ el.dataset.target=key;el.dataset.r=r===null?'':String(r);el.dataset.n=String(n);
+ el.title=r===null?'Ej definierad korrelation (antal giltiga par: '+n+')':v.title+' · r = '+r;
+ if(r!==null){el.style.backgroundColor=r<0?'rgba(185,28,28,'+(0.05+Math.abs(r)*.17)+')':'rgba(37,99,235,'+(0.05+Math.abs(r)*.17)+')';el.style.color=r<0?'#8f1919':'#174d94'}
+ td(n.toLocaleString('sv-SE'),'num');
+ }body.append(tr)
+ }
+ $('corrRankTable').tBodies[0].replaceChildren(body);
+ $('corrTableStatus').textContent=rows.length+' av '+corrTableRows.length+' variabler · '+(corrTableContext?'Sverige · DeSO · '+corrTableContext.year:'Inväntar data');
+}
+function tableAgeOptions(){
+ const year=$('year').value,prior=$('corrBasAge').value,ages=basAges.filter(a=>basValidAge(a,year));
+ opts('corrBasAge',ages.map(value=>({value,label:value.replace('-','–')+' år'})),ages.includes(prior)?prior:'20-64');
+}
+async function renderCorrelationTable(){
+ const token=++corrTableSeq,year=$('year').value,sex=$('sex').value,measure=$('corrMeasure').value,age=$('corrAge').value,basAge=$('corrBasAge').value,mode=$('tableMeasure').value;
+ corrTableRows=[];corrTableContext=null;$('tableExport').disabled=true;$('corrRankTable').tBodies[0].replaceChildren();$('corrTableStatus').textContent='Beräknar…';$('status').textContent='Läser statistik och beräknar parvisa samband…';
+ try{
+ const [wages,standards,vars]=await Promise.all([
+ load('data/'+encodeURIComponent(year+'-'+sex)+'.json'),load('data/standard-'+year+'.json'),
+ loadCorrelationVariables(year,sex,measure,age,'table',mode,mode,mode,mode,basAge)]);
+ if(token!==corrTableSeq)return;
+ const lowName='Låg ekonomisk standard, procent',lowIdx=standard.ages.indexOf(age)*3+standard.measures.indexOf(lowName),wageIdx=incomeIndex('löneinkomst',measure);
+ if(!standard.measures.includes(lowName)||!income.components.includes('löneinkomst')||lowIdx<0||wageIdx<0)throw Error('Målvariabler saknas i källan.');
+ const col=(rows,idx)=>new Map(Object.entries(rows).filter(([,r])=>Number.isFinite(r[idx])).map(([k,r])=>[k,r[idx]]));
+ const low=col(standards,lowIdx),wage=col(wages,wageIdx);
+ corrTableRows=vars.map(v=>({name:v.name,title:v.title,group:corrTableGroup(v.topic),low:pairCorrelation(low,v.values),wage:pairCorrelation(wage,v.values)}));
+ corrTableContext={year,sex,measure,age,basAge,mode};
+ renderCorrRankTable();$('tableExport').disabled=false;
+ $('status').textContent=year+' · DeSO '+(year>='2024'?'2025':'2018')+' · '+(mode==='share'?'Andelar (%)':'Antal')+' · Löneinkomst: '+measure+' · '+sex+' · Ekonomisk standard: '+age+' · Utbildning '+educationSource(year).age_by_year[year]+' år';
+ }catch(e){if(token===corrTableSeq){$('status').textContent='Kunde inte beräkna: '+e.message;$('corrTableStatus').textContent='Inga resultat.';}}
+}
+function corrTableCSV(){
+ if(!corrTableContext)return;
+ const {year,sex,measure,age,basAge,mode}=corrTableContext;
+ const field=v=>'"'+String(v??'').replaceAll('"','""')+'"',num=v=>v===null?'':String(v).replace('.',',');
+ const out=[['År','Geografi','Kön (könsuppdelade källor)','Löneinkomstmått','Ekonomisk standard – ålder','Arbetsmarknadsstatus – ålder','Variabelmått','Statistikområde','Variabel','Definition','Låg ekonomisk standard – Pearson r','Låg ekonomisk standard – antal DeSO','Löneinkomst – Pearson r','Löneinkomst – antal DeSO']];
+ for(const v of corrTableSort(corrTableRows))out.push([year,'Sverige, DeSO',sex,measure,age,basAge,mode==='share'?'Andel (%)':'Antal',v.group,v.name,v.title,num(v.low.r),v.low.n,num(v.wage.r),v.wage.n]);
+ const url=URL.createObjectURL(new Blob(['\ufeff',out.map(row=>row.map(field).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+ const a=document.createElement('a');a.href=url;a.download='korrelationstabell-sverige-'+year+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function initCorrelationTable(){
+ [income,standard,demographic,housing,education,bas]=await Promise.all(['manifest.json','standard-manifest.json','demographic-manifest.json','housing-manifest.json','education-manifest.json','bas-manifest.json'].map(p=>load('data/'+p)));
+ const sets=[standard.years,...Object.values(demographic.sources).map(s=>s.years),housing.years,education.years,bas.years];
+ const years=income.years.filter(y=>sets.every(s=>s.includes(y))).sort().reverse();
+ if(!years.length)throw Error('Inga gemensamma statistikår.');
+ opts('year',years,years[0]);opts('sex',income.sexes.map(value=>({value,label:value[0].toUpperCase()+value.slice(1)})),'totalt');
+ opts('corrMeasure',income.measures,'Medelvärde för samtliga, tkr');opts('corrAge',standard.ages,'totalt ålder');tableAgeOptions();
+ for(const id of corrTableFilters){$(id).disabled=false;$(id).onchange=()=>{if(id==='year')tableAgeOptions();renderCorrelationTable()}}
+ for(const id of ['tableGroup','tableSort'])$(id).onchange=renderCorrRankTable;
+ $('tableSearch').oninput=renderCorrRankTable;$('tableExport').onclick=corrTableCSV;
+ await renderCorrelationTable();
+}

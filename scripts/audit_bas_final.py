@@ -18,7 +18,7 @@ LEVELS=("deso","regso","reference")
 AGES=("15-74","16-64","16-65","16-66","20-64","20-65","20-66")
 SEX=("1+2","1","2")
 RATES=("000002NN","000002NK","000002NS")
-PAGES=("index.html","ekonomisk-standard.html","inkomstfordelning.html","demografi.html","bostadsbestand.html","utbildningsniva.html","arbetsmarknad.html","tidsutveckling.html","kartor.html","korrelationer.html")
+PAGES=("index.html","ekonomisk-standard.html","inkomstfordelning.html","demografi.html","bostadsbestand.html","utbildningsniva.html","arbetsmarknad.html","tidsutveckling.html","kartor.html","korrelationer.html","korrelationstabell.html")
 
 def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
@@ -109,7 +109,7 @@ def audit(root=ROOT,site=Path("site")):
         parser=Links();parser.feed((site/page).read_text(encoding="utf-8"))
         assert set(parser.nav_links)==set(PAGES),(page,parser.nav_links)
         if page=="arbetsmarknad.html":assert {f"{p}?source=bas" for p in ("kartor.html","tidsutveckling.html","korrelationer.html")}<=set(parser.links)
-        if page in ("arbetsmarknad.html","kartor.html","tidsutveckling.html","korrelationer.html"):assert parser.scripts.index("bas.js")<parser.scripts.index("explorer.js")
+        if page in ("arbetsmarknad.html","kartor.html","tidsutveckling.html","korrelationer.html","korrelationstabell.html"):assert parser.scripts.index("bas.js")<parser.scripts.index("explorer.js")
     report.update(format="bas-final-audit-v1",archived_api_tested_cells=sum(v["tested"] for v in a["packages"].values()),archived_api_mismatches=0,navigation_pages=list(PAGES),reduction_pct=100*(1-report["gzip_bytes"]/report["raw_bytes"]),policy="Exact browser payloads, projections, archived reconciliation and API provenance. Existing numeric audit runs before this gate. No new API queries in snapshot-only builds; residuals are diagnostic; null is not zero.")
     OUT.mkdir(exist_ok=True)
     (OUT/"bas-final-audit.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
