@@ -15,6 +15,7 @@ on:
       - tidsutveckling.html
       - kartor.html
       - korrelationer.html
+      - korrelationstabell.html
       - explorer.js
       - scripts/**
       - .github/workflows/build-data.yml
@@ -203,7 +204,7 @@ jobs:
         run: python -u scripts/build_geodata.py site
       - name: Assemble static site
         run: |
-          cp index.html demografi.html bostadsbestand.html utbildningsniva.html arbetsmarknad.html ekonomisk-standard.html inkomstfordelning.html tidsutveckling.html kartor.html korrelationer.html explorer.js bas.js site/
+          cp index.html demografi.html bostadsbestand.html utbildningsniva.html arbetsmarknad.html ekonomisk-standard.html inkomstfordelning.html tidsutveckling.html kartor.html korrelationer.html korrelationstabell.html explorer.js bas.js site/
           touch site/.nojekyll
           du -sh site
           if [ "${{ steps.mode.outputs.full }}" = 'true' ]; then
@@ -254,6 +255,7 @@ jobs:
           python -u scripts/test_education_correlations.py
           python -u scripts/test_bas_correlations.py
           python -u scripts/test_bas_final.py
+          python -u scripts/test_correlation_table.py
       - name: Refine coverage and geographic detail levels (diagnostic)
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && steps.mode.outputs.full == 'false')
         timeout-minutes: 18
