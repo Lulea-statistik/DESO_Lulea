@@ -73,8 +73,41 @@ def main():
         for key,index,mode in [("low-desc",0,"desc"),("low-asc",0,"asc"),("wage-abs",1,"abs"),("wage-desc",1,"desc"),("wage-asc",1,"asc")]:
             page.locator("#tableSort").select_option(key)
             sorted_values(rendered(page),index,mode)
+        # Every sortable table heading toggles in both directions and synchronizes the dropdown.
+        page.locator("#tableSort").select_option("low-abs")
+        for key,first,second,asc_first in [
+            ("group","group-asc","group-desc",True),
+            ("name","name","name-desc",True),
+            ("low","low-desc","low-asc",False),
+            ("low-n","low-n-desc","low-n-asc",False),
+            ("wage","wage-desc","wage-asc",False),
+            ("wage-n","wage-n-desc","wage-n-asc",False),
+        ]:
+            button=page.locator("[data-sort-head='"+key+"']")
+            for option,ascending in ((first,asc_first),(second,not asc_first)):
+                button.click()
+                expect(page.locator("#tableSort")).to_have_value(option)
+                expect(page.locator("[data-sort-column='"+key+"']")).to_have_attribute("aria-sort","ascending" if ascending else "descending")
+                assert page.locator("#corrRankTable th[aria-sort]").count()==1
+                rows=rendered(page)
+                assert {r["name"] for r in rows}==set(ref)
+                if key in ("group","name"):
+                    # Swedish collation, including Å/Ä/Ö.
+                    values=[r[key] for r in rows]
+                    assert page.evaluate("([values,asc])=>values.every((v,i)=>!i||(asc?1:-1)*values[i-1].localeCompare(v,'sv')<=0)",[values,ascending])
+                elif key.endswith("-n"):
+                    index=0 if key.startswith("low") else 1
+                    values=[r["pairs"][index]["n"] for r in rows]
+                    assert values==sorted(values,reverse=not ascending)
+                else:
+                    sorted_values(rows,0 if key=="low" else 1,"asc" if ascending else "desc")
+        page.locator("#tableSort").select_option("low-abs")
+        expect(page.locator("[data-sort-column='low']")).to_have_attribute("aria-sort","other")
+        # Header sort changes only row ordering, not source values, and works within a group.
         page.locator("#tableGroup").select_option("Bostadsbestånd")
         assert {r["name"] for r in rendered(page)}=={name for name,v in ref.items() if v[0]=="Bostadsbestånd"}
+        page.locator("[data-sort-head='name']").click()
+        assert len(rendered(page))==sum(v[0]=="Bostadsbestånd" for v in ref.values())
         page.locator("#tableSearch").fill("ingen-match-123")
         assert not rendered(page)
         with page.expect_download() as downloaded:
