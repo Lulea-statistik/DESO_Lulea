@@ -256,6 +256,7 @@ jobs:
           python -u scripts/test_bas_correlations.py
           python -u scripts/test_bas_final.py
           python -u scripts/test_correlation_table.py
+          python -u scripts/test_correlation_table_detail.py
       - name: Refine coverage and geographic detail levels (diagnostic)
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && steps.mode.outputs.full == 'false')
         timeout-minutes: 18

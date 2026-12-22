@@ -1439,9 +1439,10 @@ async function renderEducationProfiles(){
 
 
 /* National target-by-indicator table: same per-source values as the matrix,
-   but only two Pearson calculations per variable. No Plotly or geometry. */
+   but only two Pearson calculations per variable. Plotly is loaded on demand. */
 const corrTableFilters=['year','sex','corrMeasure','corrAge','corrBasAge','tableMeasure'];
-let corrTableSeq=0,corrTableRows=[],corrTableContext=null;
+let corrTableSeq=0,corrTableRows=[],corrTableContext=null,corrTableVectors=null;
+let corrDetailSeq=0,corrDetailQueue=Promise.resolve();
 function corrTableGroup(topic){
  return topic==='housing'?'Bostadsbestånd':topic==='education'?'Utbildningsnivå':topic.startsWith('bas-')?'Arbetsmarknad':'Demografi';
 }
@@ -1467,7 +1468,9 @@ function renderCorrRankTable(){
  const {r,n}=v[key],el=td(r===null?'–':(r>0?'+':'')+decimal.format(r),'num r');
  el.dataset.target=key;el.dataset.r=r===null?'':String(r);el.dataset.n=String(n);
  el.title=r===null?'Ej definierad korrelation (antal giltiga par: '+n+')':v.title+' · r = '+r;
- if(r!==null){el.style.backgroundColor=r<0?'rgba(185,28,28,'+(0.05+Math.abs(r)*.17)+')':'rgba(37,99,235,'+(0.05+Math.abs(r)*.17)+')';el.style.color=r<0?'#8f1919':'#174d94'}
+ if(r!==null){
+ const b=document.createElement('button');b.type='button';b.textContent=el.textContent;b.setAttribute('aria-label','Visa spridningsdiagram: '+v.name+' och '+(key==='low'?'låg ekonomisk standard':'löneinkomst'));b.onclick=()=>openCorrDetail(v.name,key);el.replaceChildren(b);
+ el.style.backgroundColor=r<0?'rgba(185,28,28,'+(0.05+Math.abs(r)*.17)+')':'rgba(37,99,235,'+(0.05+Math.abs(r)*.17)+')';el.style.color=r<0?'#8f1919':'#174d94'}
  td(n.toLocaleString('sv-SE'),'num');
  }body.append(tr)
  }
@@ -1480,7 +1483,7 @@ function tableAgeOptions(){
 }
 async function renderCorrelationTable(){
  const token=++corrTableSeq,year=$('year').value,sex=$('sex').value,measure=$('corrMeasure').value,age=$('corrAge').value,basAge=$('corrBasAge').value,mode=$('tableMeasure').value;
- corrTableRows=[];corrTableContext=null;$('tableExport').disabled=true;$('corrRankTable').tBodies[0].replaceChildren();$('corrTableStatus').textContent='Beräknar…';$('status').textContent='Läser statistik och beräknar parvisa samband…';
+ closeCorrDetail();corrTableRows=[];corrTableContext=null;corrTableVectors=null;$('tableExport').disabled=true;$('corrRankTable').tBodies[0].replaceChildren();$('corrTableStatus').textContent='Beräknar…';$('status').textContent='Läser statistik och beräknar parvisa samband…';
  try{
  const [wages,standards,vars]=await Promise.all([
  load('data/'+encodeURIComponent(year+'-'+sex)+'.json'),load('data/standard-'+year+'.json'),
@@ -1492,6 +1495,7 @@ async function renderCorrelationTable(){
  const low=col(standards,lowIdx),wage=col(wages,wageIdx);
  corrTableRows=vars.map(v=>({name:v.name,title:v.title,group:corrTableGroup(v.topic),low:pairCorrelation(low,v.values),wage:pairCorrelation(wage,v.values)}));
  corrTableContext={year,sex,measure,age,basAge,mode};
+ corrTableVectors={targets:{low,wage},vars:new Map(vars.map(v=>[v.name,v]))};
  renderCorrRankTable();$('tableExport').disabled=false;
  $('status').textContent=year+' · DeSO '+(year>='2024'?'2025':'2018')+' · '+(mode==='share'?'Andelar (%)':'Antal')+' · Löneinkomst: '+measure+' · '+sex+' · Ekonomisk standard: '+age+' · Utbildning '+educationSource(year).age_by_year[year]+' år';
  }catch(e){if(token===corrTableSeq){$('status').textContent='Kunde inte beräkna: '+e.message;$('corrTableStatus').textContent='Inga resultat.';}}
@@ -1515,5 +1519,56 @@ async function initCorrelationTable(){
  for(const id of corrTableFilters){$(id).disabled=false;$(id).onchange=()=>{if(id==='year')tableAgeOptions();renderCorrelationTable()}}
  for(const id of ['tableGroup','tableSort'])$(id).onchange=renderCorrRankTable;
  $('tableSearch').oninput=renderCorrRankTable;$('tableExport').onclick=corrTableCSV;
+ $('corrDetailClose').onclick=closeCorrDetail;$('corrDetail').addEventListener('close',()=>{if(!$('corrDetail').open)clearCorrDetail()});
  await renderCorrelationTable();
+}
+
+function clearCorrDetail(){
+ corrDetailSeq++;$('corrDetailPlot').removeAttribute('data-ready');
+ $('corrDetailStats').replaceChildren();
+ // Release WebGL resources once any in-flight plot has finished.
+ corrDetailQueue=corrDetailQueue.catch(()=>{}).then(()=>{if(!$('corrDetail').open&&window.Plotly)Plotly.purge('corrDetailPlot')});
+}
+function closeCorrDetail(){
+ const dialog=$('corrDetail');
+ if(dialog.open)dialog.close();
+ clearCorrDetail();
+}
+function corrDetailPoints(variable,target){
+ const points=[];
+ for(const [code,x] of variable)if(target.has(code))points.push({code,x,y:target.get(code)});
+ return points;
+}
+async function openCorrDetail(name,key){
+ const ctx=corrTableContext,vector=corrTableVectors?.vars.get(name),target=corrTableVectors?.targets[key],row=corrTableRows.find(v=>v.name===name);
+ if(!ctx||!vector||!target||!row||row[key].r===null)return;
+ const token=++corrDetailSeq,dialog=$('corrDetail'),plot=$('corrDetailPlot');
+ const current=()=>token===corrDetailSeq&&dialog.open&&ctx===corrTableContext;
+ plot.removeAttribute('data-ready');$('corrDetailStats').replaceChildren();
+ const yTitle=key==='low'?'Låg ekonomisk standard (%) · '+ctx.age:'Löneinkomst · '+ctx.measure+' · '+ctx.sex;
+ $('corrDetailTitle').textContent=name+' × '+(key==='low'?'låg ekonomisk standard':'löneinkomst');
+ $('corrDetailInfo').textContent='Läser spridningsdiagram…';
+ if(!dialog.open)dialog.showModal();
+ try{
+ const points=corrDetailPoints(vector.values,target),fit=regression(points),r=row[key].r;
+ if(!fit||points.length!==row[key].n||Math.abs(fit.r-r)>1e-9)throw Error('Diagrammets underlag avviker från tabellen.');
+ const [lookup]=await Promise.all([load('data/names-'+(ctx.year>='2024'?'2025':'2018')+'.json'),ensurePlotly()]);
+ if(!current())return;
+ const groups=[points.filter(p=>!p.code.startsWith('2580')),points.filter(p=>p.code.startsWith('2580'))];
+ const traces=groups.map((g,i)=>({type:'scattergl',mode:'markers',name:(i?'Luleå':'Övriga Sverige')+' (n='+g.length.toLocaleString('sv-SE')+')',x:g.map(p=>p.x),y:g.map(p=>p.y),customdata:g.map(p=>[p.code,lookup[p.code]?.[1]||p.code.slice(0,4),lookup[p.code]?.[0]||'']),marker:{color:i?'#2563eb':'#94a3b8',size:i?8:5,opacity:i?.9:.45},hovertemplate:'DeSO %{customdata[0]}<br>%{customdata[1]} · %{customdata[2]}<br>X: %{x:.3f}<br>Y: %{y:.3f}<extra></extra>'})).filter(t=>t.x.length);
+ traces.push({type:'scatter',mode:'lines',name:'Regression – hela Sverige',x:[fit.lo,fit.hi],y:[fit.intercept+fit.slope*fit.lo,fit.intercept+fit.slope*fit.hi],line:{color:'#17283c',width:2},hovertemplate:'Modellvärde: %{y:.3f}<extra></extra>'});
+ const xTitle=vector.title||name,layout={xaxis:{title:{text:xTitle},automargin:true},yaxis:{title:{text:yTitle},automargin:true},margin:{l:78,r:24,t:20,b:88},legend:{orientation:'h',y:1.04},hovermode:'closest',dragmode:'zoom'};
+ corrDetailQueue=corrDetailQueue.catch(()=>{}).then(async()=>{
+ if(!current())return;
+ await Plotly.react(plot,traces,layout,{responsive:true,displaylogo:false});
+ if(!current())return;
+ for(const [label,value] of [['Pearson r',r],['R²',r*r],['Antal DeSO',points.length],['Lutning',fit.slope]]){
+ const el=document.createElement('div');el.className='detail-stat';el.dataset.stat=label;el.dataset.value=String(value);
+ const cap=document.createElement('small');cap.textContent=label;const strong=document.createElement('strong');strong.textContent=value.toLocaleString('sv-SE',{maximumFractionDigits:label==='Antal DeSO'?0:4});el.append(cap,strong);$('corrDetailStats').append(el);
+ }
+ $('corrDetailInfo').textContent=ctx.year+' · Sverige · '+xTitle+' · '+yTitle;
+ plot.dataset.variable=name;plot.dataset.target=key;plot.dataset.year=ctx.year;plot.dataset.ready='true';
+ });
+ await corrDetailQueue;
+ }catch(e){if(current())$('corrDetailInfo').textContent='Kunde inte visa diagrammet: '+e.message;}
 }
