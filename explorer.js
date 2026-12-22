@@ -1446,17 +1446,44 @@ let corrDetailSeq=0,corrDetailQueue=Promise.resolve();
 function corrTableGroup(topic){
  return topic==='housing'?'Bostadsbestånd':topic==='education'?'Utbildningsnivå':topic.startsWith('bas-')?'Arbetsmarknad':'Demografi';
 }
+const corrTableHeadOrders={
+ group:['group-asc','group-desc'],name:['name','name-desc'],
+ low:['low-asc','low-desc','low-abs'],'low-n':['low-n-asc','low-n-desc'],
+ wage:['wage-asc','wage-desc','wage-abs'],'wage-n':['wage-n-asc','wage-n-desc']
+};
 function corrTableSort(rows){
  const order=$('tableSort').value;
- if(order==='name')return [...rows].sort((a,b)=>a.name.localeCompare(b.name,'sv'));
- const [key,direction]=order.split('-');
+ const nameCmp=(a,b)=>a.name.localeCompare(b.name,'sv');
+ if(order==='name'||order==='name-desc')return [...rows].sort((a,b)=>(order==='name'?1:-1)*nameCmp(a,b));
+ if(order.startsWith('group-'))return [...rows].sort((a,b)=>(order==='group-asc'?1:-1)*a.group.localeCompare(b.group,'sv')||nameCmp(a,b));
+ const parts=order.split('-'),key=parts[0],direction=parts.at(-1),metric=parts[1]==='n'?'n':'r';
  const score=r=>direction==='abs'?Math.abs(r):direction==='asc'?-r:r;
  return [...rows].sort((a,b)=>{
- const x=a[key].r,y=b[key].r;
- return (x===null&&y===null?0:x===null?1:y===null?-1:score(y)-score(x))||a.name.localeCompare(b.name,'sv');
+ const x=a[key][metric],y=b[key][metric];
+ return (x===null&&y===null?0:x===null?1:y===null?-1:score(y)-score(x))||nameCmp(a,b);
  });
 }
+function syncCorrTableSortHeaders(){
+ const order=$('tableSort').value;
+ for(const button of document.querySelectorAll('[data-sort-head]')){
+ const [asc,desc,abs]=corrTableHeadOrders[button.dataset.sortHead],state=order===asc?'ascending':order===desc?'descending':order===abs?'other':'none';
+ const th=button.closest('th');
+ // aria-sort is only set on the active column.
+ if(state==='none')th.removeAttribute('aria-sort');else th.setAttribute('aria-sort',state);
+ button.querySelector('.sort-mark').textContent=state==='ascending'?'↑':state==='descending'?'↓':state==='other'?'|r| ↓':'↕';
+ }
+}
+function initCorrTableSortHeaders(){
+ for(const button of document.querySelectorAll('[data-sort-head]'))button.onclick=()=>{
+ const key=button.dataset.sortHead,[asc,desc]=corrTableHeadOrders[key],old=$('tableSort').value;
+ // Alphabetic columns initially ascend; numeric columns initially descend.
+ $('tableSort').value=old===asc?desc:old===desc?asc:['group','name'].includes(key)?asc:desc;
+ renderCorrRankTable();
+ };
+ syncCorrTableSortHeaders();
+}
 function renderCorrRankTable(){
+ syncCorrTableSortHeaders();
  const group=$('tableGroup').value,q=$('tableSearch').value.trim().toLocaleLowerCase('sv-SE');
  const rows=corrTableSort(corrTableRows.filter(v=>(group==='all'||group===v.group)&&(!q||(v.group+' '+v.name+' '+v.title).toLocaleLowerCase('sv-SE').includes(q))));
  const body=document.createDocumentFragment(),decimal=new Intl.NumberFormat('sv-SE',{minimumFractionDigits:3,maximumFractionDigits:3});
@@ -1518,6 +1545,7 @@ async function initCorrelationTable(){
  opts('corrMeasure',income.measures,'Medelvärde för samtliga, tkr');opts('corrAge',standard.ages,'totalt ålder');tableAgeOptions();
  for(const id of corrTableFilters){$(id).disabled=false;$(id).onchange=()=>{if(id==='year')tableAgeOptions();renderCorrelationTable()}}
  for(const id of ['tableGroup','tableSort'])$(id).onchange=renderCorrRankTable;
+ initCorrTableSortHeaders();
  $('tableSearch').oninput=renderCorrRankTable;$('tableExport').onclick=corrTableCSV;
  $('corrDetailClose').onclick=closeCorrDetail;$('corrDetail').addEventListener('close',()=>{if(!$('corrDetail').open)clearCorrDetail()});
  await renderCorrelationTable();
